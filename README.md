@@ -48,15 +48,14 @@ LibraryIQ is a lightweight, browser-based library tracker. It needs no applicati
 
 | Area | Details |
 |------|---------|
-| **KPIs** | Total books, completed against annual goal, pages read, library value |
-| **Charts** | Pages by month, genre distribution, status breakdown, format split, top authors, spending by genre |
+| **Progress** | Books read against your yearly goal, and what you are reading now |
+| **Charts** | Pages by month and genre distribution |
 
 ### 📖 Catalog
 
 - Add, edit and delete books with title, author, genre, format, rating, price and month
 - Search by title, author or genre, and filter by status or genre
-- Switch between grid and table view
-- Update progress with quick **-10p** and **+20p** buttons
+- Update progress with a quick **+20 pages** button
 
 ### ✨ Wishlist & 🎯 Reading Goal
 
@@ -71,7 +70,7 @@ Keep a queue of books to read next, and set a target number of books per year.
 
 ### 🔎 ISBN, Lending & Offline
 
-- Look up a book by ISBN or scan its barcode (Open Library, with Google Books as backup)
+- Fill in title, author, genre and pages from an ISBN, a barcode, or a photo of the cover (Open Library and Google Books)
 - Record who borrowed a book and filter by **Lent out**
 - Each Google account has a separate library on a shared browser
 - Installable, and works offline after the first visit
@@ -157,7 +156,7 @@ On the hosted app, click **Sign in with Google** and approve the permission.
 
 ## Backup Recommendation
 
-Export a JSON backup from **Sync & Data → Export JSON** now and then.
+Export a JSON backup from **Settings → Export JSON** now and then.
 
 ---
 
