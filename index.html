@@ -451,6 +451,19 @@ h2::after{content:"";display:block;width:32px;height:3px;background:var(--brass)
       saveState(); renderAll();
     }
 
+    // DUPLICATES: same ISBN, or same title and author
+    const plain = t => String(t || '').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, '');
+    function isbn13(v) {
+      const d = String(v || '').toUpperCase().replace(/[^0-9X]/g, '');
+      if (d.length !== 10) return d;
+      const core = '978' + d.slice(0, 9);
+      const sum = [...core].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0);
+      return core + ((10 - sum % 10) % 10);
+    }
+    const findDuplicate = entry => state.books.find(b => b.id !== entry.id && (
+      (isbn13(entry.isbn) && isbn13(entry.isbn) === isbn13(b.isbn)) ||
+      (plain(entry.title) === plain(b.title) && plain(entry.author) === plain(b.author))));
+
     // MODAL
     const modal = document.getElementById('book-modal');
     function openBookModal(id = null, defaultStatus = 'Reading') {
@@ -498,6 +511,8 @@ h2::after{content:"";display:block;width:32px;height:3px;background:var(--brass)
         price: Number(document.getElementById('f-price').value || 0),
         month: document.getElementById('f-month').value
       };
+      const twin = findDuplicate(entry);
+      if (twin) return alert(`“${twin.title}” by ${twin.author} is already in your library (${twin.status}). Nothing was saved.`);
       const idx = state.books.findIndex(x => x.id === id);
       if (idx >= 0) state.books[idx] = { ...state.books[idx], ...entry }; else state.books.unshift(entry);
       saveState(); modal.classList.remove('open'); renderAll();
@@ -527,7 +542,11 @@ h2::after{content:"";display:block;width:32px;height:3px;background:var(--brass)
       reader.onload = () => {
         try {
           const parsed = JSON.parse(reader.result);
-          if (Array.isArray(parsed.books)) { state = parsed; saveState(); renderAll(); }
+          if (Array.isArray(parsed.books)) {
+            state = { ...parsed, books: [] };
+            parsed.books.forEach(b => { if (!findDuplicate(b)) state.books.push(b); });
+            saveState(); renderAll();
+          }
         } catch (err) { alert('Invalid JSON file.'); }
       };
       reader.readAsText(file);
@@ -653,7 +672,8 @@ h2::after{content:"";display:block;width:32px;height:3px;background:var(--brass)
       if (b.price) $('f-price').value = b.price;
       if (b.isbn) $('f-isbn').value = b.isbn;
       $('matches').innerHTML = '';
-      say('Details filled in. Check them, then save.');
+      const twin = findDuplicate({ id: $('f-id').value, title: b.title, author: b.author, isbn: $('f-isbn').value });
+      say(twin ? `Already in your library: “${twin.title}” (${twin.status}).` : 'Details filled in. Check them, then save.');
     }
     async function lookupISBN() {
       const isbn = $('f-isbn').value.replace(/[^0-9Xx]/g, '');
@@ -795,8 +815,6 @@ h2::after{content:"";display:block;width:32px;height:3px;background:var(--brass)
       const file = e.target.files[0]; if (!file) return;
       const [head, ...rows] = parseCSV((await file.text()).replace(/^\uFEFF/, ''));
       const names = (head || []).map(h => h.trim().toLowerCase());
-      const key = b => `${b.title}|${b.author}`.toLowerCase();
-      const have = new Set(state.books.map(key));
       let added = 0;
       rows.forEach((r, n) => {
         const get = (...k) => { for (const x of k) { const v = r[names.indexOf(x)]; if (v) return v.trim(); } return ''; };
@@ -807,8 +825,8 @@ h2::after{content:"";display:block;width:32px;height:3px;background:var(--brass)
           format: get('format', 'binding') || 'Paperback', totalPages: total, pagesRead: Number(get('pagesread')) || (status === 'Read' ? total : 0),
           rating: Number(get('rating', 'my rating')) || 0, price: Number(get('price')) || 0, month: get('month'),
           isbn: get('isbn', 'isbn13'), lentTo: get('lentto'), lentOn: get('lenton') };
-        if (!b.title || have.has(key(b))) return;
-        have.add(key(b)); state.books.push(b); added++;
+        if (!b.title || findDuplicate(b)) return;
+        state.books.push(b); added++;
       });
       e.target.value = '';
       saveState(); renderAll();
