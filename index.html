@@ -131,6 +131,7 @@ nav{position:fixed;bottom:0;left:0;right:0;z-index:20;justify-content:space-arou
   </div>
 
   <!-- BOOK MODAL -->
+  <datalist id="genre-list"></datalist>
   <div id="book-modal" class="modal-backdrop">
     <div class="modal">
       <div class="card-header">
@@ -150,7 +151,7 @@ nav{position:fixed;bottom:0;left:0;right:0;z-index:20;justify-content:space-arou
           <div id="scanner"></div><div id="matches" class="row"></div><div id="isbn-msg" class="auth-hint" role="status"></div></div>
         <div class="full"><label>Title</label><input id="f-title" required /></div>
         <div><label>Author</label><input id="f-author" required /></div>
-        <div><label>Genre</label><input id="f-genre" required placeholder="Finance, Fiction, Sci-Fi..." /></div>
+        <div><label>Genre</label><input id="f-genre" list="genre-list" required placeholder="Finance, Fiction, Sci-Fi..." /></div>
         <div>
           <label>Status</label>
           <select id="f-status">
@@ -565,12 +566,35 @@ nav{position:fixed;bottom:0;left:0;right:0;z-index:20;justify-content:space-arou
     let job = 0;
     const say = t => $('isbn-msg').textContent = t;
     const getJSON = async url => { try { const r = await fetch(url); return r.ok ? await r.json() : {}; } catch (e) { return {}; } };
-    const GENRES = [['Sci-Fi', /science fiction|sci-fi/i], ['Fantasy', /fantasy/i], ['Mystery & Thriller', /mystery|thriller|detective|crime/i],
-      ['Biography', /biograph|memoir/i], ['Finance', /financ|invest|money|econom|bank/i], ['Business', /business|management|entrepreneur|leadership|marketing/i],
-      ['Self-Help', /self-help|self help|success|habit|motivation|self-actual/i], ['Psychology', /psycholog/i], ['History', /histor/i],
-      ['Tech', /computer|programming|software|technology|data/i], ['Science', /science|physics|biology|mathematic/i],
-      ['Philosophy & Religion', /philosoph|religio|spiritual/i], ['Children', /juvenile|children/i], ['Fiction', /fiction|novel/i]];
-    const genreOf = subjects => (GENRES.find(([, re]) => re.test(subjects.join(' | '))) || [subjects[0] || 'Other'])[0];
+    // [genre, keywords, isFiction]
+    const GENRES = [
+      ['Science Fiction', /science fiction|sci-fi|dystopi|space opera/i, 1], ['Fantasy', /fantasy|magic|wizard|dragon/i, 1],
+      ['Mystery', /myster|detective/i, 1], ['Thriller', /thriller|suspense|espionage|spy stories/i, 1], ['Horror', /horror|ghost stor|vampire/i, 1],
+      ['Romance', /romance|love stor/i, 1], ['Historical Fiction', /historical fiction|fiction, historical/i, 1], ['Classics', /classic/i, 1],
+      ['Poetry', /poetry|poems/i, 1], ['Drama', /\bdrama\b|\bplays\b/i, 1], ['Short Stories', /short stor/i, 1], ['Comics & Graphic Novels', /comic|graphic novel|manga/i, 1],
+      ['Children', /juvenile|children/i], ['Young Adult', /young adult/i],
+      ['Biography & Memoir', /biograph|memoir/i], ['Personal Finance', /personal finance|invest|stock|wealth|money/i],
+      ['Economics', /econom/i], ['Finance & Banking', /financ|bank|accounting/i], ['Business & Management', /business|management|leadership|entrepreneur|marketing|strategy/i],
+      ['Self-Help', /self-help|self help|success|habit|motivation|self-actual|conduct of life|productivity/i], ['Psychology', /psycholog|cognition|thought and thinking|decision.making/i],
+      ['History', /\bhistory\b|civilization/i], ['Politics', /politic|government|public policy/i], ['Philosophy', /philosoph|ethics/i],
+      ['Religion & Spirituality', /religio|spiritual|hinduism|buddhis|islam|christian|meditation/i],
+      ['Technology', /computer|programming|software|technology|artificial intelligence|database/i], ['Science', /^science|physics|biology|chemistry|astronomy|evolution/i],
+      ['Mathematics', /mathemat|statistic|algebra|calculus/i], ['Health & Fitness', /health|fitness|medical|nutrition|diet|yoga/i],
+      ['Cooking', /cook|recipe/i], ['Travel', /travel|guidebook/i], ['Art & Design', /\bart\b|design|photograph|architecture/i],
+      ['Sports', /sports|cricket|football|athlet/i], ['Education & Exams', /textbook|study guide|examination|education/i], ['Law', /\blaw\b|legal/i]];
+    // Each subject counts once per genre; the most-mentioned genre wins. Novels only get story genres.
+    function genreOf(subjects) {
+      const list = subjects.filter(x => !/non-?fiction/i.test(x)).map(x => x.replace(/business & economics/i, 'Business'));
+      const novel = list.some(x => /\bfiction\b|\bnovels?\b/i.test(x.replace(/science fiction/i, 'fiction')));
+      let best = '', top = 0;
+      for (const [name, re, story] of GENRES) {
+        if (novel && !story && !['Children', 'Young Adult'].includes(name)) continue;
+        if (!novel && story && !['Classics', 'Poetry', 'Drama', 'Comics & Graphic Novels'].includes(name)) continue;
+        const score = list.filter(x => re.test(x)).length;
+        if (score > top) { best = name; top = score; }
+      }
+      return best || (novel ? 'Fiction' : 'Non-Fiction');
+    }
     const fromGoogle = v => ({ title: v.volumeInfo.title, author: (v.volumeInfo.authors || []).join(', '), pages: v.volumeInfo.pageCount,
       subjects: v.volumeInfo.categories || [], isbn: v.volumeInfo.industryIdentifiers?.find(x => x.type === 'ISBN_13')?.identifier,
       price: v.saleInfo?.listPrice?.currencyCode === 'INR' ? v.saleInfo.listPrice.amount : 0 });
@@ -600,6 +624,8 @@ nav{position:fixed;bottom:0;left:0;right:0;z-index:20;justify-content:space-arou
       fill({ title: g?.title || o.title, author: g?.author || o.author, pages: g?.pages || o?.pages,
         subjects: [...(g?.subjects || []), ...(o?.subjects || [])], price: g?.price, isbn });
     }
+
+    $('genre-list').innerHTML = [...GENRES.map(g => g[0]), 'Fiction', 'Non-Fiction'].map(g => `<option value="${g}">`).join('');
 
     // PHOTO: read the barcode first, otherwise read the cover text
     const loadScript = src => new Promise((ok, fail) => { const el = document.createElement('script'); el.src = src; el.onload = ok; el.onerror = () => { el.remove(); fail(); }; document.head.append(el); });
