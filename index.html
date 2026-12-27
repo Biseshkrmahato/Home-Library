@@ -63,6 +63,9 @@ nav{position:fixed;bottom:0;left:0;right:0;z-index:20;justify-content:space-arou
 .note{flex-wrap:wrap}.note span{white-space:nowrap}
 #f-isbn{flex:1 1 100%}#f-isbn~.btn{flex:1}
 @media(max-width:640px){.toolbar input{flex-basis:100%}.toolbar select{flex:1;min-width:0}}
+[hidden]{display:none!important}header{flex-wrap:wrap}
+.cover{position:relative}.cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#cover-preview{width:60px;height:90px;object-fit:cover;border-radius:4px}
 </style>
 </head>
 <body>
@@ -90,6 +93,7 @@ nav{position:fixed;bottom:0;left:0;right:0;z-index:20;justify-content:space-arou
         <button data-view="wishlist">Wishlist</button>
         <button data-view="settings">Settings</button>
       </nav>
+      <button id="btn-reconnect" class="btn btn-sm" hidden>Reconnect Drive</button>
       <button id="btn-add-book" class="btn btn-primary">Add book</button>
     </header>
     <main>
@@ -149,6 +153,9 @@ nav{position:fixed;bottom:0;left:0;right:0;z-index:20;justify-content:space-arou
           <li><b>Or:</b> the front cover, with the full title and author name.</li>
           <li>Hold the book flat and straight, in good light, with no glare. Fill the frame.</li></ul>
           <div id="scanner"></div><div id="matches" class="row"></div><div id="isbn-msg" class="auth-hint" role="status"></div></div>
+        <div class="full row"><img id="cover-preview" alt="Cover" hidden>
+          <label class="btn">Add cover photo<input id="cover-input" type="file" accept="image/*" hidden></label>
+          <button type="button" id="cover-remove" class="btn" hidden>Remove cover</button></div>
         <div class="full"><label>Title</label><input id="f-title" required /></div>
         <div><label>Author</label><input id="f-author" required /></div>
         <div><label>Genre</label><input id="f-genre" list="genre-list" required placeholder="Finance, Fiction, Sci-Fi..." /></div>
@@ -230,13 +237,15 @@ nav{position:fixed;bottom:0;left:0;right:0;z-index:20;justify-content:space-arou
     let tokenClient = null;
     let syncQueue = Promise.resolve();
 
+    let ready = false; // true once Drive has been read, so a sync cannot create a second file
     function setStatus(text, online) {
+      $('btn-reconnect').hidden = online || localStorage.getItem(MODE_KEY) !== 'google' || (!!accessToken && !ready);
       $('sync-text').textContent = text;
       $('sync-dot').classList.toggle('offline', !online);
     }
     async function drive(url, opts = {}) {
       const res = await fetch(url, { ...opts, headers: { Authorization: `Bearer ${accessToken}` } });
-      if (res.status === 401) { accessToken = null; sessionStorage.removeItem(TOKEN_KEY); }
+      if (res.status === 401) { accessToken = null; localStorage.removeItem(TOKEN_KEY); }
       if (!res.ok) throw new Error('Drive ' + res.status);
       return res.json();
     }
@@ -259,10 +268,12 @@ nav{position:fixed;bottom:0;left:0;right:0;z-index:20;justify-content:space-arou
       else if (guest && guest.updatedAt !== NEVER) { state = guest; localStorage.removeItem(DB_KEY); }
       else state = { goal: 20, books: [], updatedAt: new Date().toISOString() };
       localStorage.setItem(dbKey, JSON.stringify(state));
+      ready = true;
       if (state !== remote) await syncToDrive(true);
     }
     function syncToDrive(silent = false) {
       syncQueue = syncQueue.then(async () => {
+        if (accessToken && !ready) return;
         if (!accessToken) {
           setStatus('Saved on this device only', false);
           if (!silent) alert('Sign out, then sign in with Google to sync.');
@@ -286,15 +297,15 @@ nav{position:fixed;bottom:0;left:0;right:0;z-index:20;justify-content:space-arou
       return syncQueue;
     }
     async function connect(token) {
-      accessToken = token;
+      accessToken = token; ready = false;
       try {
         await loadFromDrive();
         localStorage.setItem(MODE_KEY, 'google');
         enterApp('Synced with Drive', true);
       } catch (e) {
         accessToken = null;
-        sessionStorage.removeItem(TOKEN_KEY);
-        $('auth-msg').textContent = 'Could not open your Drive. Please sign in again.';
+        localStorage.setItem(MODE_KEY, 'google');
+        enterApp('Sync paused. Your changes are saved on this device', false);
       }
     }
     function enterApp(label, online) {
@@ -315,17 +326,18 @@ nav{position:fixed;bottom:0;left:0;right:0;z-index:20;justify-content:space-arou
       tokenClient = tokenClient || google.accounts.oauth2.initTokenClient({
         client_id: CLIENT_ID,
         scope: 'https://www.googleapis.com/auth/drive.file',
+        prompt: '',
         callback: resp => {
           if (resp.error) { $('auth-msg').textContent = 'Sign-in was not completed.'; return; }
-          sessionStorage.setItem(TOKEN_KEY, JSON.stringify({ t: resp.access_token, exp: Date.now() + (resp.expires_in - 60) * 1000 }));
+          localStorage.setItem(TOKEN_KEY, JSON.stringify({ t: resp.access_token, exp: Date.now() + (resp.expires_in - 60) * 1000 }));
           connect(resp.access_token);
         }
       });
       tokenClient.requestAccessToken();
     });
     $('btn-signout').addEventListener('click', () => {
-      accessToken = null; driveFileId = null;
-      sessionStorage.removeItem(TOKEN_KEY);
+      accessToken = null; driveFileId = null; ready = false;
+      localStorage.removeItem(TOKEN_KEY);
       localStorage.removeItem(MODE_KEY);
       localStorage.removeItem(ACCOUNT_KEY);
       dbKey = DB_KEY; state = loadState();
@@ -360,6 +372,7 @@ nav{position:fixed;bottom:0;left:0;right:0;z-index:20;justify-content:space-arou
       renderWishlist();
       document.getElementById('goal-input').value = state.goal;
       renderCharts();
+      setTimeout(findCovers);
     }
 
     function renderKPIs() {
@@ -385,7 +398,7 @@ nav{position:fixed;bottom:0;left:0;right:0;z-index:20;justify-content:space-arou
       const color = colors[[...String(b.genre)].reduce((n, c) => n + c.charCodeAt(0), 0) % colors.length];
       const note = b.lentTo ? `Lent to ${esc(b.lentTo)}` : b.status === 'Reading' ? `${pct}% read` : b.status === 'Read' ? (b.rating ? `★ ${Number(b.rating)}` : 'Read') : 'Wishlist';
       return `<div>
-        <button class="cover" style="background:${color}" onclick="openBookModal('${b.id}')"><strong>${esc(b.title)}</strong><span>${esc(b.author)}</span></button>
+        <button class="cover" style="background:${color}" onclick="openBookModal('${b.id}')"><strong>${esc(b.title)}</strong><span>${esc(b.author)}</span>${b.cover || b.coverUrl ? `<img src="${esc(b.cover || b.coverUrl)}" alt="" loading="lazy" onerror="this.remove()">` : ''}</button>
         ${b.status === 'Reading' ? `<div class="progress-bar"><div class="progress-fill" style="width:${pct}%"></div></div>` : ''}
         <div class="note"><span>${note}</span>${b.status === 'Reading' ? `<button class="btn btn-sm" onclick="bumpPages('${b.id}', 20)">+20 pages</button>` : ''}</div>
       </div>`;
@@ -439,6 +452,7 @@ nav{position:fixed;bottom:0;left:0;right:0;z-index:20;justify-content:space-arou
       $('edit-actions').style.display = b ? 'flex' : 'none';
       $('m-lend').textContent = b?.lentTo ? `Returned by ${b.lentTo}` : 'Lend';
       modal.querySelector('details').open = false;
+      setCover(b?.cover || '', b?.coverUrl);
       job++; $('matches').innerHTML = '';
       modal.classList.add('open');
     }
@@ -450,6 +464,8 @@ nav{position:fixed;bottom:0;left:0;right:0;z-index:20;justify-content:space-arou
       const id = document.getElementById('f-id').value || ('b_' + Date.now());
       const entry = {
         id,
+        cover: newCover,
+        coverUrl: newCoverUrl,
         isbn: document.getElementById('f-isbn').value.trim(),
         title: document.getElementById('f-title').value.trim(),
         author: document.getElementById('f-author').value.trim(),
@@ -541,13 +557,18 @@ nav{position:fixed;bottom:0;left:0;right:0;z-index:20;justify-content:space-arou
     const theme = localStorage.getItem('libraryiq_theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
     document.documentElement.dataset.theme = theme;
     $('btn-theme').textContent = theme === 'dark' ? 'Light mode' : 'Dark mode';
-    const saved = JSON.parse(sessionStorage.getItem(TOKEN_KEY) || 'null');
-    const account = localStorage.getItem(ACCOUNT_KEY);
-    if (!navigator.onLine && localStorage.getItem(MODE_KEY) === 'google' && account) {
+    const saved = JSON.parse(localStorage.getItem(TOKEN_KEY) || 'null');
+    // Stay signed in: open the saved library at once, then sync if Google access is still valid
+    $('btn-reconnect').addEventListener('click', () => $('btn-google-signin').click());
+    const account = localStorage.getItem(ACCOUNT_KEY), mode = localStorage.getItem(MODE_KEY);
+    const valid = saved && saved.exp > Date.now();
+    if (mode === 'google' && account) {
       dbKey = account; state = loadState();
-      enterApp('Offline. Changes stay on this device', false);
-    } else if (saved && saved.exp > Date.now()) connect(saved.t);
-    else if (localStorage.getItem(MODE_KEY) === 'local') enterApp('Saved on this device only', false);
+      accessToken = valid ? saved.t : null;
+      enterApp(valid ? 'Syncing...' : 'Sync paused. Your changes are saved on this device', false);
+      if (valid) connect(saved.t);
+    } else if (valid) connect(saved.t);
+    else if (mode === 'local') enterApp('Saved on this device only', false);
 
     // LENDING
     function toggleLend(id) {
@@ -596,14 +617,15 @@ nav{position:fixed;bottom:0;left:0;right:0;z-index:20;justify-content:space-arou
       return best || (novel ? 'Fiction' : 'Non-Fiction');
     }
     const fromGoogle = v => ({ title: v.volumeInfo.title, author: (v.volumeInfo.authors || []).join(', '), pages: v.volumeInfo.pageCount,
-      subjects: v.volumeInfo.categories || [], isbn: v.volumeInfo.industryIdentifiers?.find(x => x.type === 'ISBN_13')?.identifier,
+      subjects: v.volumeInfo.categories || [], coverUrl: v.volumeInfo.imageLinks?.thumbnail?.replace('http:', 'https:'), isbn: v.volumeInfo.industryIdentifiers?.find(x => x.type === 'ISBN_13')?.identifier,
       price: v.saleInfo?.listPrice?.currencyCode === 'INR' ? v.saleInfo.listPrice.amount : 0 });
     const fromOpen = d => ({ title: d.title, author: (d.author_name || []).slice(0, 2).join(', '), pages: d.number_of_pages_median,
-      subjects: d.subject || [], isbn: d.isbn?.find(x => x.length === 13) });
-    const openSearch = async (q, n) => (await getJSON(`https://openlibrary.org/search.json?${q}&limit=${n}&fields=title,author_name,number_of_pages_median,subject,isbn`)).docs?.map(fromOpen) || [];
+      subjects: d.subject || [], coverUrl: d.cover_i ? `https://covers.openlibrary.org/b/id/${d.cover_i}-M.jpg` : undefined, isbn: d.isbn?.find(x => x.length === 13) });
+    const openSearch = async (q, n) => (await getJSON(`https://openlibrary.org/search.json?${q}&limit=${n}&fields=cover_i,title,author_name,number_of_pages_median,subject,isbn`)).docs?.map(fromOpen) || [];
     const googleSearch = async (q, n) => (await getJSON(`https://www.googleapis.com/books/v1/volumes?q=${q}&maxResults=${n}`)).items?.map(fromGoogle) || [];
 
     function fill(b) {
+      setCover(newCover, b.coverUrl);
       $('f-title').value = b.title || '';
       $('f-author').value = b.author || '';
       $('f-genre').value = genreOf(b.subjects);
@@ -622,10 +644,55 @@ nav{position:fixed;bottom:0;left:0;right:0;z-index:20;justify-content:space-arou
       if (mine !== job) return;
       if (!o && !g) return say('No book found for this ISBN. Try a front cover photo, or type the details.');
       fill({ title: g?.title || o.title, author: g?.author || o.author, pages: g?.pages || o?.pages,
-        subjects: [...(g?.subjects || []), ...(o?.subjects || [])], price: g?.price, isbn });
+        subjects: [...(g?.subjects || []), ...(o?.subjects || [])], price: g?.price, coverUrl: o?.coverUrl || g?.coverUrl, isbn });
     }
 
     $('genre-list').innerHTML = [...GENRES.map(g => g[0]), 'Fiction', 'Non-Fiction'].map(g => `<option value="${g}">`).join('');
+
+    // COVERS
+    let newCover = '', newCoverUrl;
+    function setCover(photo, url) {
+      newCover = photo; newCoverUrl = url;
+      const src = photo || url;
+      $('cover-preview').hidden = !src;
+      if (src) $('cover-preview').src = src;
+      $('cover-remove').hidden = !src;
+    }
+    async function shrink(file) {
+      const img = new Image();
+      img.src = URL.createObjectURL(file);
+      await img.decode();
+      const k = Math.min(1, 240 / img.width, 360 / img.height), c = document.createElement('canvas');
+      c.width = img.width * k; c.height = img.height * k;
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(img.src);
+      return c.toDataURL('image/jpeg', 0.7);
+    }
+    $('cover-input').addEventListener('change', async e => {
+      const f = e.target.files[0]; e.target.value = '';
+      if (f) { try { setCover(await shrink(f), newCoverUrl); } catch (err) { say('Could not open that photo.'); } }
+    });
+    $('cover-remove').addEventListener('click', () => setCover('', ''));
+
+    // Find online covers for books that have none. Saved without changing updatedAt, so it never overrides Drive.
+    let finding = false;
+    async function findCovers() {
+      if (finding) return;
+      finding = true;
+      for (const { id } of state.books.filter(b => !b.cover && b.coverUrl === undefined).slice(0, 40)) {
+        const b = state.books.find(x => x.id === id);
+        if (!b) continue;
+        const data = await getJSON(`https://openlibrary.org/search.json?${b.isbn ? `isbn=${encodeURIComponent(b.isbn)}` : `title=${encodeURIComponent(b.title)}&author=${encodeURIComponent(b.author)}`}&limit=5&fields=cover_i`);
+        if (!data.docs) break; // offline or unavailable: try again next time
+        const hit = data.docs.find(d => d.cover_i);
+        const now = state.books.find(x => x.id === id);
+        if (!now) continue;
+        now.coverUrl = hit ? `https://covers.openlibrary.org/b/id/${hit.cover_i}-M.jpg` : '';
+        localStorage.setItem(dbKey, JSON.stringify(state));
+        renderCatalog(); renderWishlist(); renderKPIs();
+      }
+      finding = false;
+    }
 
     // PHOTO: read the barcode first, otherwise read the cover text
     const loadScript = src => new Promise((ok, fail) => { const el = document.createElement('script'); el.src = src; el.onload = ok; el.onerror = () => { el.remove(); fail(); }; document.head.append(el); });
@@ -638,6 +705,7 @@ nav{position:fixed;bottom:0;left:0;right:0;z-index:20;justify-content:space-arou
         const code = await new Html5Qrcode('scanner').scanFile(file, false);
         if (/^97[89]\d{10}$/.test(code)) { $('f-isbn').value = code; return lookupISBN(); }
       } catch (e) {}
+      try { const img = await shrink(file); if (mine === job) setCover(img, newCoverUrl); } catch (e) {}
       try {
         if (!window.Tesseract) await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
         say('Reading the cover text. This can take a little while...');
