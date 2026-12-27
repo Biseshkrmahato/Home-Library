@@ -114,11 +114,19 @@ h2::after{content:"";display:block;width:32px;height:3px;background:var(--brass)
         <button data-view="settings">Settings</button>
       </nav>
       <button id="btn-reconnect" class="btn btn-sm" hidden>Reconnect Drive</button>
-      <button id="btn-add-book" class="btn btn-primary">Add book</button>
+      <div style="position:relative;margin-left:auto">
+        <button type="button" id="btn-add-menu" class="btn btn-primary" aria-expanded="false" aria-controls="add-menu">Add book ▾</button>
+        <div id="add-menu" hidden style="position:absolute;right:0;top:calc(100% + 6px);z-index:30;width:180px;padding:6px;background:var(--surface);border:1px solid var(--border);border-radius:10px;box-shadow:0 6px 18px rgba(0,0,0,.25)">
+          <button type="button" id="btn-add-book" class="btn btn-block">Add one book</button>
+          <button type="button" id="btn-bulk" class="btn btn-block" style="margin-top:6px">Bulk scan</button>
+        </div>
+      </div>
     </header>
     <main>
       <section id="view-dashboard" class="view active">
         <div id="kpi-grid"></div>
+        <div class="row" style="margin-top:16px;flex-wrap:wrap"><select id="next-genre" aria-label="Genre for next read" style="width:auto"></select><button type="button" id="btn-next" class="btn">Pick my next read</button></div>
+        <p id="next-result" role="status" style="margin-top:8px"></p>
         <h2>Reading now</h2>
         <div id="reading-grid" class="books-grid"></div>
         <div class="charts-grid">
@@ -129,7 +137,7 @@ h2::after{content:"";display:block;width:32px;height:3px;background:var(--brass)
       <section id="view-catalog" class="view">
         <div class="toolbar">
           <input id="search-input" type="search" placeholder="Search your books" aria-label="Search your books">
-          <select id="filter-status" aria-label="Status"><option value="all">All statuses</option><option>To Be Read</option><option>Reading</option><option>Read</option><option>Wishlist</option><option value="Lent">Lent out</option></select>
+          <select id="filter-status" aria-label="Status"><option value="all">All statuses</option><option>To Be Read</option><option>Reading</option><option>Read</option><option>Wishlist</option><option value="Lent">Lent out</option><option value="Overdue">Lent over 30 days</option><option value="NoPrice">Needs price</option></select>
           <select id="filter-genre" aria-label="Genre"><option value="all">All genres</option></select>
         </div>
         <div id="catalog-grid" class="books-grid"></div>
@@ -155,7 +163,15 @@ h2::after{content:"";display:block;width:32px;height:3px;background:var(--brass)
   </div>
 
   <!-- BOOK MODAL -->
-  <dialog id="genre-dialog" aria-labelledby="genre-title" style="margin:auto;max-width:420px;width:calc(100% - 32px);padding:20px;border:1px solid var(--border);border-radius:14px;background:var(--surface);color:var(--text)">
+  <dialog id="bulk-dialog" aria-labelledby="bulk-title" style="margin:auto;width:calc(100% - 32px);max-width:420px;padding:20px;border:1px solid var(--border);border-radius:14px;background:var(--surface);color:var(--text)">
+  <h3 id="bulk-title">Bulk scan</h3>
+  <input id="bulk-shelf" placeholder="Shelf for these books (optional)" aria-label="Shelf for these books" style="margin:10px 0">
+  <div id="bulk-scanner"></div>
+  <input id="bulk-isbn" inputmode="numeric" placeholder="Or type an ISBN and press Enter" aria-label="ISBN" style="margin-top:10px">
+  <ul id="bulk-log" role="status" style="margin:10px 0 10px 18px"></ul>
+  <button type="button" id="bulk-done" class="btn btn-primary btn-block">Done</button>
+</dialog>
+<dialog id="genre-dialog" aria-labelledby="genre-title" style="margin:auto;max-width:420px;width:calc(100% - 32px);padding:20px;border:1px solid var(--border);border-radius:14px;background:var(--surface);color:var(--text)">
   <h3 id="genre-title">Choose a genre</h3>
   <p style="margin:6px 0 14px;color:var(--muted)">The genre couldn’t be found automatically.</p>
   <div id="genre-options" style="display:flex;flex-wrap:wrap;gap:8px"></div>
@@ -180,7 +196,8 @@ h2::after{content:"";display:block;width:32px;height:3px;background:var(--brass)
           <li>Hold the book flat and straight, in good light, with no glare. Fill the frame.</li></ul>
           <div id="scanner"></div><div id="matches" class="row"></div><div id="isbn-msg" class="auth-hint" role="status"></div></div>
         <div class="full row"><img id="cover-preview" alt="Cover" hidden>
-          <label class="btn">Add cover photo<input id="cover-input" type="file" accept="image/*" hidden></label>
+          <label class="btn">Take cover photo<input id="cover-camera" type="file" accept="image/*" capture="environment" hidden></label>
+          <label class="btn">Choose from gallery<input id="cover-input" type="file" accept="image/*" hidden></label>
           <button type="button" id="cover-remove" class="btn" hidden>Remove cover</button></div>
         <div class="full"><label>Title</label><input id="f-title" required /></div>
         <div><label>Author</label><input id="f-author" required /></div>
@@ -197,6 +214,8 @@ h2::after{content:"";display:block;width:32px;height:3px;background:var(--brass)
         <div><label>Pages Read</label><input id="f-read" type="number" min="0" value="0" /></div>
         <div><label>Total Pages</label><input id="f-pages" type="number" min="1" value="300" required /></div>
         <div><label>Price (₹)</label><input id="f-price" type="number" min="0" value="0" /></div>
+        <div><label>Magazine issue</label><input id="f-issue" placeholder="Jan 2027 or No. 12"></div>
+        <div><label>Shelf location</label><input id="f-shelf" placeholder="Study, shelf 2"></div>
         <details><summary>More details</summary><div><div>
           <label>Format</label>
           <select id="f-format">
@@ -406,12 +425,19 @@ h2::after{content:"";display:block;width:32px;height:3px;background:var(--brass)
       const year = String(new Date().getFullYear());
       const read = state.books.filter(b => b.status === 'Read' && (!b.month || b.month.startsWith(year))).length;
       const pct = Math.min(100, Math.round(read / (state.goal || 1) * 100));
-      $('kpi-grid').innerHTML = `<p class="summary"><b>${read}</b> of ${state.goal} books read this year</p>
+      const owned = state.books.filter(b => b.status !== 'Wishlist');
+      const value = owned.reduce((t, b) => t + (Number(b.price) || 0), 0);
+      $('kpi-grid').innerHTML = `<p class="summary"><b>${owned.length}</b> books in your library, worth <b>₹${value.toLocaleString('en-IN')}</b></p>
+        <p class="summary"><b>${read}</b> of ${state.goal} books read this year</p>
         <div class="progress-bar"><div class="progress-fill" style="width:${pct}%"></div></div>`;
       $('reading-grid').innerHTML = state.books.filter(b => b.status === 'Reading').map(bookCardHTML).join('') || '<p class="empty">Nothing on the go. Add a book to start.</p>';
     }
 
     function renderGenreOptions() {
+      const unread = [...new Set(state.books.filter(b => b.status === 'To Be Read').map(b => b.genre))].sort();
+      const chosen = $('next-genre').value;
+      $('next-genre').innerHTML = '<option value="">Any genre</option>' + unread.map(g => `<option>${esc(g)}</option>`).join('');
+      if (unread.includes(chosen)) $('next-genre').value = chosen;
       const sel = document.getElementById('filter-genre');
       const cur = sel.value;
       const genres = [...new Set(state.books.map(b => b.genre))].sort();
@@ -419,11 +445,15 @@ h2::after{content:"";display:block;width:32px;height:3px;background:var(--brass)
       if (genres.includes(cur)) sel.value = cur;
     }
 
+    function daysLent(b) {
+      return b.lentTo && b.lentOn ? Math.floor((Date.now() - new Date(b.lentOn)) / 864e5) : 0;
+    }
+
     function bookCardHTML(b) {
       const pct = Math.min(100, Math.round((b.pagesRead || 0) / (b.totalPages || 1) * 100));
       const colors = ['#1f5c45', '#2f4f7a', '#8a3b32', '#5b4a7d', '#7a5a1e', '#2d6468'];
       const color = colors[[...String(b.genre)].reduce((n, c) => n + c.charCodeAt(0), 0) % colors.length];
-      const note = b.lentTo ? `Lent to ${esc(b.lentTo)}` : b.status === 'Reading' ? `${pct}% read` : b.status === 'Read' ? (b.rating ? `★ ${Number(b.rating)}` : 'Read') : esc(b.status);
+      const note = b.lentTo ? `Lent to ${esc(b.lentTo)}${daysLent(b) > 30 ? ` <b style="color:#c0392b">${daysLent(b)} days</b>` : ''}` : b.status === 'Reading' ? `${pct}% read` : b.status === 'Read' ? (b.rating ? `★ ${Number(b.rating)}` : 'Read') : esc(b.status);
       return `<div>
         <button class="cover" style="background:${color}" onclick="openBookModal('${b.id}')"><strong>${esc(b.title)}</strong><span>${esc(b.author)}</span>${b.cover || b.coverUrl ? `<img src="${esc(b.cover || b.coverUrl)}" alt="" loading="lazy" onerror="this.remove()">` : ''}</button>
         ${b.status === 'Reading' ? `<div class="progress-bar"><div class="progress-fill" style="width:${pct}%"></div></div>` : ''}
@@ -433,8 +463,8 @@ h2::after{content:"";display:block;width:32px;height:3px;background:var(--brass)
 
     function renderCatalog() {
       const q = $('search-input').value.toLowerCase(), st = $('filter-status').value, gn = $('filter-genre').value;
-      const list = state.books.filter(b => (st === 'all' || (st === 'Lent' ? !!b.lentTo : b.status === st)) &&
-        (gn === 'all' || b.genre === gn) && `${b.title} ${b.author} ${b.genre}`.toLowerCase().includes(q));
+      const list = state.books.filter(b => (st === 'all' || (st === 'Lent' ? !!b.lentTo : st === 'Overdue' ? daysLent(b) > 30 : st === 'NoPrice' ? !Number(b.price) && b.status !== 'Wishlist' : b.status === st)) &&
+        (gn === 'all' || b.genre === gn) && `${b.title} ${b.author} ${b.genre} ${b.shelf || ''} ${b.issue || ''}`.toLowerCase().includes(q));
       $('catalog-grid').innerHTML = list.map(bookCardHTML).join('') || '<p class="empty">No matching books.</p>';
     }
     function renderWishlist() {
@@ -467,7 +497,7 @@ h2::after{content:"";display:block;width:32px;height:3px;background:var(--brass)
       const sum = [...core].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0);
       return core + ((10 - sum % 10) % 10);
     }
-    const findDuplicate = entry => entry.genre === 'Magazine' ? undefined : state.books.find(b => b.id !== entry.id && b.genre !== 'Magazine' && (
+    const findDuplicate = entry => entry.genre === 'Magazine' ? (plain(entry.issue) ? state.books.find(b => b.id !== entry.id && b.genre === 'Magazine' && plain(b.title) === plain(entry.title) && plain(b.issue) === plain(entry.issue)) : undefined) : state.books.find(b => b.id !== entry.id && b.genre !== 'Magazine' && (
       (isbn13(entry.isbn) && isbn13(entry.isbn) === isbn13(b.isbn)) ||
       (plain(entry.title) === plain(b.title) && plain(entry.author) === plain(b.author))));
 
@@ -482,6 +512,7 @@ h2::after{content:"";display:block;width:32px;height:3px;background:var(--brass)
       document.getElementById('isbn-msg').textContent = '';
       document.getElementById('f-author').value = b?.author || '';
       document.getElementById('f-genre').value = b?.genre || '';
+      $('f-issue').value = b?.issue || ''; $('f-shelf').value = b?.shelf || '';
       document.getElementById('f-author').required = b?.genre !== 'Magazine';
       document.getElementById('f-status').value = b?.status || defaultStatus;
       document.getElementById('f-format').value = b?.format || 'Paperback';
@@ -498,6 +529,13 @@ h2::after{content:"";display:block;width:32px;height:3px;background:var(--brass)
       modal.classList.add('open');
     }
     document.getElementById('btn-add-book').addEventListener('click', () => openBookModal());
+    // Add-book drop-down: opens from the header, closes after a choice, an outside tap or Escape.
+    const addMenu = open => {
+      document.getElementById('add-menu').hidden = !open;
+      document.getElementById('btn-add-menu').setAttribute('aria-expanded', open);
+    };
+    document.addEventListener('click', e => addMenu(!!e.target.closest('#btn-add-menu') && document.getElementById('add-menu').hidden));
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') addMenu(false); });
     document.getElementById('close-modal').addEventListener('click', () => modal.classList.remove('open'));
     document.getElementById('cancel-modal').addEventListener('click', () => modal.classList.remove('open'));
     document.getElementById('book-form').addEventListener('submit', (e) => {
@@ -517,7 +555,9 @@ h2::after{content:"";display:block;width:32px;height:3px;background:var(--brass)
         totalPages: Number(document.getElementById('f-pages').value || 1),
         rating: Number(document.getElementById('f-rating').value || 0),
         price: Number(document.getElementById('f-price').value || 0),
-        month: document.getElementById('f-month').value
+        month: document.getElementById('f-month').value,
+        issue: $('f-issue').value.trim(),
+        shelf: $('f-shelf').value.trim()
       };
       const twin = findDuplicate(entry);
       if (twin) return alert(`“${twin.title}” by ${twin.author} is already in your library (${twin.status}). Nothing was saved.`);
@@ -540,7 +580,7 @@ h2::after{content:"";display:block;width:32px;height:3px;background:var(--brass)
     });
     document.getElementById('btn-export-json').addEventListener('click', () => downloadFile('libraryiq_db.json', JSON.stringify(state, null, 2), 'application/json'));
     document.getElementById('btn-export-csv').addEventListener('click', () => {
-      const cols = ['isbn', 'lentTo', 'lentOn', 'title', 'author', 'genre', 'status', 'format', 'pagesRead', 'totalPages', 'rating', 'price', 'month'];
+      const cols = ['isbn', 'lentTo', 'lentOn', 'title', 'author', 'genre', 'status', 'format', 'pagesRead', 'totalPages', 'rating', 'price', 'month', 'issue', 'shelf'];
       const csv = [cols.join(','), ...state.books.map(b => cols.map(c => `"${String(b[c] ?? '').replace(/"/g, '""')}"`).join(','))].join('\n');
       downloadFile('libraryiq_books.csv', csv, 'text/csv');
     });
@@ -702,6 +742,7 @@ h2::after{content:"";display:block;width:32px;height:3px;background:var(--brass)
       const last = state.books.find(b => b.isbn === issn);
       $('f-isbn').value = issn;
       $('f-genre').value = 'Magazine';
+      $('f-issue').value = '';
       $('matches').innerHTML = '';
       // Reset from the last saved issue, or clear anything left from an earlier scan.
       $('f-title').value = last?.title || '';
@@ -735,6 +776,59 @@ h2::after{content:"";display:block;width:32px;height:3px;background:var(--brass)
       fill({ title: g?.title || o.title, author: g?.author || o.author, pages: g?.pages || o?.pages,
         subjects, price: g?.price, coverUrl: o?.coverUrl || g?.coverUrl, isbn });
     }
+
+    // NEXT TO READ
+    $('btn-next').addEventListener('click', () => {
+      const g = $('next-genre').value;
+      const pile = state.books.filter(b => b.status === 'To Be Read' && !b.lentTo && (!g || b.genre === g));
+      const b = pile[Math.floor(Math.random() * pile.length)];
+      $('next-result').textContent = b ? `Read next: “${b.title}”${b.author ? ` by ${b.author}` : ''}${b.shelf ? ` (${b.shelf})` : ''}` : 'Nothing in your To Be Read pile yet.';
+    });
+
+    // BULK SCAN: every barcode is saved straight away as To Be Read
+    let bulkCam = null;
+    const bulkSeen = new Set();
+    const bulkLog = t => $('bulk-log').insertAdjacentHTML('afterbegin', `<li>${esc(t)}</li>`);
+    async function bulkAdd(raw) {
+      const code = String(raw).replace(/[^0-9Xx]/g, '');
+      if (![10, 13].includes(code.length) || bulkSeen.has(code)) return;
+      bulkSeen.add(code);
+      let book;
+      if (/^977\d{10}$/.test(code)) {
+        const isbn = issnFrom(code), last = state.books.find(b => b.isbn === isbn);
+        if (!last) return bulkLog(`New magazine ${isbn}: add the first issue with “Add book”.`);
+        book = { isbn, title: last.title, author: last.author, genre: 'Magazine', totalPages: last.totalPages, price: last.price };
+      } else {
+        const [[o], [g]] = await Promise.all([openSearch(`isbn=${code}`, 1), googleSearch(`isbn:${code}`, 1)]);
+        if (!o && !g) { bulkSeen.delete(code); return bulkLog(`${code}: not found. Add it with “Add book”.`); }
+        const subjects = [...(g?.subjects || []), ...(o?.subjects || [])];
+        const genre = subjects.length ? genreOf(subjects) : 'Non-Fiction';
+        book = { isbn: code, title: g?.title || o.title, author: g?.author || o.author || '', genre: genre === 'Non-Fiction' ? 'Uncategorised' : genre,
+          totalPages: g?.pages || o?.pages || 300, price: g?.price || 0, coverUrl: o?.coverUrl || g?.coverUrl };
+      }
+      const twin = findDuplicate(book);
+      if (twin) return bulkLog(`Already in library: ${twin.title}`);
+      state.books.unshift({ id: `b_${Date.now()}_${code}`, status: 'To Be Read', format: 'Paperback', pagesRead: 0, rating: 0, month: new Date().toISOString().slice(0, 7), shelf: $('bulk-shelf').value.trim(), ...book });
+      saveState(); renderAll();
+      bulkLog(`Saved: ${book.title}${book.price ? '' : ' (needs price)'}`);
+    }
+    async function stopBulk() {
+      const s = bulkCam; bulkCam = null;
+      if (s) { try { await s.stop(); s.clear(); } catch (e) {} }
+    }
+    $('btn-bulk').addEventListener('click', async () => {
+      bulkSeen.clear(); $('bulk-log').innerHTML = '';
+      $('bulk-dialog').showModal();
+      if (!window.Html5Qrcode) return bulkLog('Scanner has not loaded. Type each ISBN instead.');
+      const cam = bulkCam = new Html5Qrcode('bulk-scanner', { formatsToSupport: [Html5QrcodeSupportedFormats.EAN_13], experimentalFeatures: { useBarCodeDetectorIfSupported: true } });
+      try {
+        await cam.start({ facingMode: 'environment' }, { fps: 10, qrbox: (w, h) => ({ width: Math.floor(w * 0.95), height: Math.floor(h * 0.6) }) }, code => { if (/^97[789]/.test(code)) bulkAdd(code); });
+        if (bulkCam !== cam) { await cam.stop(); cam.clear(); }
+      } catch (e) { bulkCam = null; bulkLog('Camera unavailable. Type each ISBN instead.'); }
+    });
+    $('bulk-isbn').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); bulkAdd(e.target.value); e.target.value = ''; } });
+    $('bulk-done').addEventListener('click', () => $('bulk-dialog').close());
+    $('bulk-dialog').addEventListener('close', stopBulk);
 
     const ALL_GENRES = [...GENRES.map(g => g[0]), 'Fiction', 'Non-Fiction'];
     $('genre-list').innerHTML = ALL_GENRES.map(g => `<option value="${g}">`).join('');
@@ -770,10 +864,10 @@ h2::after{content:"";display:block;width:32px;height:3px;background:var(--brass)
       URL.revokeObjectURL(img.src);
       return c.toDataURL('image/jpeg', 0.7);
     }
-    $('cover-input').addEventListener('change', async e => {
+    ['cover-camera', 'cover-input'].forEach(id => $(id).addEventListener('change', async e => {
       const f = e.target.files[0]; e.target.value = '';
       if (f) { try { setCover(await shrink(f), newCoverUrl); } catch (err) { say('Could not open that photo.'); } }
-    });
+    }));
     $('cover-remove').addEventListener('click', () => setCover('', ''));
 
     // Find online covers for books that have none. Saved without changing updatedAt, so it never overrides Drive.
@@ -844,9 +938,9 @@ h2::after{content:"";display:block;width:32px;height:3px;background:var(--brass)
     $('btn-scan').addEventListener('click', async () => {
       if (scanner) return stopScan();
       if (!window.Html5Qrcode) return $('isbn-msg').textContent = 'Scanner has not loaded. Type the ISBN.';
-      scanner = new Html5Qrcode('scanner', { formatsToSupport: [Html5QrcodeSupportedFormats.EAN_13] });
+      scanner = new Html5Qrcode('scanner', { formatsToSupport: [Html5QrcodeSupportedFormats.EAN_13], experimentalFeatures: { useBarCodeDetectorIfSupported: true } });
       try {
-        await scanner.start({ facingMode: 'environment' }, { fps: 10, qrbox: { width: 250, height: 120 } }, async code => {
+        await scanner.start({ facingMode: 'environment' }, { fps: 10, qrbox: (w, h) => ({ width: Math.floor(w * 0.95), height: Math.floor(h * 0.6) }) }, async code => {
           if (!scanner || !/^97[789]/.test(code)) return;
           await stopScan();
           $('f-isbn').value = code;
@@ -889,8 +983,8 @@ h2::after{content:"";display:block;width:32px;height:3px;background:var(--brass)
         const b = { id: `csv_${run}_${n}`, title: get('title'), author: get('author'), genre: get('genre') || 'Other', status,
           format: get('format', 'binding') || 'Paperback', totalPages: total, pagesRead: Number(get('pagesread')) || (status === 'Read' ? total : 0),
           rating: Number(get('rating', 'my rating')) || 0, price: Number(get('price')) || 0, month: get('month'),
-          isbn: get('isbn', 'isbn13'), lentTo: get('lentto'), lentOn: get('lenton') };
-        const reimport = b.genre === 'Magazine' && state.books.some(x => !x.id.startsWith(`csv_${run}_`) && ['title', 'isbn', 'month', 'price'].every(k => String(x[k] ?? '') === String(b[k] ?? '')));
+          isbn: get('isbn', 'isbn13'), lentTo: get('lentto'), lentOn: get('lenton'), issue: get('issue'), shelf: get('shelf') };
+        const reimport = b.genre === 'Magazine' && state.books.some(x => !x.id.startsWith(`csv_${run}_`) && ['title', 'isbn', 'month', 'price', 'issue'].every(k => String(x[k] ?? '') === String(b[k] ?? '')));
         if (!b.title || reimport || findDuplicate(b)) return;
         state.books.push(b); added++;
       });
