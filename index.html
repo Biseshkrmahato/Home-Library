@@ -1,0 +1,869 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>LibraryIQ — Personal Library Manager</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <style>
+    :root {
+      --bg: #f4f6fb;
+      --surface: #ffffff;
+      --surface-2: #eef2f8;
+      --border: #dde3ee;
+      --text: #162033;
+      --muted: #5c6b82;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --accent: #7c3aed;
+      --success: #10b981;
+      --warning: #f59e0b;
+      --danger: #ef4444;
+      --shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+      --radius: 14px;
+      --sidebar-w: 250px;
+      --topbar-h: 62px;
+      --bottomnav-h: 64px;
+    }
+
+    [data-theme="dark"] {
+      --bg: #0b1120;
+      --surface: #131c31;
+      --surface-2: #1b2640;
+      --border: #263452;
+      --text: #e6edf7;
+      --muted: #8fa0bc;
+      --primary: #3b82f6;
+      --primary-hover: #60a5fa;
+      --shadow: 0 10px 28px rgba(0, 0, 0, 0.4);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      overflow-x: hidden;
+      min-height: 100vh;
+    }
+
+    /* AUTH GATE */
+    #auth-gate {
+      position: fixed; inset: 0; z-index: 1000;
+      background: radial-gradient(circle at top right, rgba(37,99,235,0.16), transparent 45%),
+                  radial-gradient(circle at bottom left, rgba(124,58,237,0.16), transparent 45%),
+                  var(--bg);
+      display: flex; align-items: center; justify-content: center; padding: 20px;
+    }
+    .auth-card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 20px; padding: 36px 28px; width: 100%; max-width: 430px;
+      box-shadow: var(--shadow); text-align: center;
+    }
+    .brand-badge {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 56px; height: 56px; border-radius: 16px;
+      background: linear-gradient(135deg, var(--primary), var(--accent));
+      color: #fff; font-size: 26px; font-weight: 800; margin-bottom: 14px;
+    }
+    .auth-card h1 { font-size: 26px; margin-bottom: 6px; }
+    .auth-card p { color: var(--muted); font-size: 14px; line-height: 1.5; margin-bottom: 22px; }
+    .auth-hint {
+      font-size: 11px; color: var(--muted); margin-top: 6px; line-height: 1.4; text-align: left;
+    }
+    .auth-hint code {
+      background: var(--surface-2); padding: 1px 5px; border-radius: 4px; color: var(--text);
+    }
+    .input-group { text-align: left; margin-bottom: 14px; }
+    .input-group label { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 5px; }
+    input, select, textarea {
+      width: 100%; padding: 10px 12px; border-radius: 10px;
+      border: 1px solid var(--border); background: var(--surface-2);
+      color: var(--text); font-size: 14px; outline: none;
+    }
+    input:focus, select:focus, textarea:focus { border-color: var(--primary); }
+
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      padding: 10px 16px; border-radius: 10px; border: 1px solid transparent;
+      font-size: 14px; font-weight: 600; cursor: pointer; transition: 0.18s;
+      text-decoration: none; white-space: nowrap;
+    }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-primary:hover { background: var(--primary-hover); }
+    .btn-secondary { background: var(--surface-2); color: var(--text); border-color: var(--border); }
+    .btn-secondary:hover { border-color: var(--primary); }
+    .btn-danger { background: rgba(239,68,68,0.12); color: var(--danger); border-color: rgba(239,68,68,0.3); }
+    .btn-sm { padding: 6px 10px; font-size: 12px; border-radius: 8px; }
+    .btn-block { width: 100%; }
+
+    .divider {
+      display: flex; align-items: center; gap: 10px; color: var(--muted);
+      font-size: 12px; margin: 16px 0;
+    }
+    .divider::before, .divider::after { content: ""; flex: 1; height: 1px; background: var(--border); }
+
+    /* APP SHELL */
+    #app { display: none; min-height: 100vh; }
+    .sidebar {
+      position: fixed; top: 0; left: 0; bottom: 0; width: var(--sidebar-w);
+      background: var(--surface); border-right: 1px solid var(--border);
+      display: flex; flex-direction: column; padding: 18px 14px; z-index: 200;
+      transition: transform 0.25s ease;
+    }
+    .sidebar-brand {
+      display: flex; align-items: center; gap: 10px; padding: 6px 8px 18px;
+      border-bottom: 1px solid var(--border); margin-bottom: 14px;
+    }
+    .sidebar-brand .logo {
+      width: 34px; height: 34px; border-radius: 10px;
+      background: linear-gradient(135deg, var(--primary), var(--accent));
+      color: #fff; display: grid; place-items: center; font-weight: 800;
+    }
+    .sidebar-brand span { font-size: 18px; font-weight: 800; letter-spacing: -0.3px; }
+    .nav-list { list-style: none; display: flex; flex-direction: column; gap: 4px; flex: 1; }
+    .nav-btn {
+      width: 100%; display: flex; align-items: center; gap: 10px;
+      padding: 10px 12px; border-radius: 10px; border: none; background: transparent;
+      color: var(--muted); font-size: 14px; font-weight: 600; cursor: pointer; text-align: left;
+    }
+    .nav-btn:hover { background: var(--surface-2); color: var(--text); }
+    .nav-btn.active { background: rgba(37,99,235,0.12); color: var(--primary); }
+
+    .sync-box {
+      border-top: 1px solid var(--border); padding-top: 12px; font-size: 12px; color: var(--muted);
+    }
+    .sync-status { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--success); }
+    .dot.offline { background: var(--warning); }
+
+    .main-wrap {
+      margin-left: var(--sidebar-w);
+      min-height: 100vh; display: flex; flex-direction: column;
+    }
+    .topbar {
+      height: var(--topbar-h); background: var(--surface); border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0 22px; position: sticky; top: 0; z-index: 100;
+    }
+    .topbar-left { display: flex; align-items: center; gap: 12px; }
+    .menu-toggle { display: none; }
+    .topbar-right { display: flex; align-items: center; gap: 8px; }
+
+    .content { padding: 22px; max-width: 1380px; width: 100%; margin: 0 auto; }
+    .view { display: none; }
+    .view.active { display: block; }
+
+    .kpi-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 14px; margin-bottom: 18px;
+    }
+    .kpi-card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 16px; box-shadow: 0 2px 10px rgba(15,23,42,0.03);
+    }
+    .kpi-label { font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 6px; }
+    .kpi-val { font-size: 26px; font-weight: 800; letter-spacing: -0.5px; }
+    .kpi-sub { font-size: 12px; color: var(--muted); margin-top: 4px; }
+
+    .charts-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 16px; margin-bottom: 18px;
+    }
+    .card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 18px;
+    }
+    .card-header {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 10px; margin-bottom: 14px; flex-wrap: wrap;
+    }
+    .card-title { font-size: 15px; font-weight: 700; }
+    .chart-box { position: relative; height: 260px; width: 100%; }
+
+    .toolbar {
+      display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+      margin-bottom: 16px;
+    }
+    .toolbar input[type="search"] { flex: 1; min-width: 200px; }
+    .toolbar select { width: auto; min-width: 130px; }
+
+    .books-grid {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+      gap: 14px;
+    }
+    .book-card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 16px; display: flex; flex-direction: column; gap: 10px;
+    }
+    .book-top { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
+    .book-title { font-weight: 700; font-size: 15px; line-height: 1.3; }
+    .book-author { font-size: 13px; color: var(--muted); }
+    .badge {
+      display: inline-block; padding: 3px 8px; border-radius: 999px;
+      font-size: 11px; font-weight: 700; white-space: nowrap;
+    }
+    .badge-read { background: rgba(16,185,129,0.14); color: var(--success); }
+    .badge-reading { background: rgba(37,99,235,0.14); color: var(--primary); }
+    .badge-wishlist { background: rgba(245,158,11,0.16); color: var(--warning); }
+    .progress-bar {
+      width: 100%; height: 7px; border-radius: 999px; background: var(--surface-2); overflow: hidden;
+    }
+    .progress-fill { height: 100%; background: linear-gradient(90deg, var(--primary), var(--accent)); }
+    .book-meta { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); }
+    .book-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: auto; }
+
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+    th { font-size: 12px; color: var(--muted); font-weight: 700; }
+
+    /* MODAL */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(2,6,23,0.6); z-index: 500;
+      display: none; align-items: center; justify-content: center; padding: 16px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 18px;
+      width: 100%; max-width: 520px; max-height: 92vh; overflow-y: auto; padding: 22px;
+      box-shadow: var(--shadow);
+    }
+    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .full { grid-column: 1 / -1; }
+
+    /* MOBILE BOTTOM NAV */
+    .bottom-nav {
+      display: none; position: fixed; bottom: 0; left: 0; right: 0;
+      height: var(--bottomnav-h); background: var(--surface);
+      border-top: 1px solid var(--border); z-index: 150;
+      justify-content: space-around; align-items: center;
+    }
+    .bottom-nav button {
+      background: none; border: none; color: var(--muted);
+      font-size: 11px; font-weight: 600; display: flex; flex-direction: column;
+      align-items: center; gap: 3px; cursor: pointer; padding: 6px 10px;
+    }
+    .bottom-nav button.active { color: var(--primary); }
+
+    .sidebar-overlay {
+      display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.45); z-index: 180;
+    }
+
+    @media (max-width: 1024px) {
+      .sidebar { transform: translateX(-100%); }
+      .sidebar.open { transform: translateX(0); }
+      .sidebar-overlay.open { display: block; }
+      .main-wrap { margin-left: 0; }
+      .menu-toggle { display: inline-flex; }
+    }
+    @media (max-width: 640px) {
+      .content { padding: 14px 14px calc(var(--bottomnav-h) + 20px); }
+      .topbar { padding: 0 14px; }
+      .bottom-nav { display: flex; }
+      .form-grid { grid-template-columns: 1fr; }
+      .charts-grid { grid-template-columns: 1fr; }
+      .hide-sm { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <!-- AUTH GATE -->
+  <div id="auth-gate">
+    <div class="auth-card">
+      <div class="brand-badge">L</div>
+      <h1>LibraryIQ</h1>
+      <p>Your personal library tracker with FuelIQ-style Google Sign-In, Drive cloud sync, and rich reading analytics.</p>
+
+      <div class="input-group">
+        <label for="oauth-client-id">Google OAuth Client ID (optional for Drive sync)</label>
+        <input id="oauth-client-id" type="text" placeholder="123456-abc.apps.googleusercontent.com" />
+        <div class="auth-hint">Authorized JS origin for Google Cloud Console: <code>https://biseshkrmahato.github.io</code></div>
+      </div>
+      <button id="btn-google-signin" class="btn btn-primary btn-block">Sign in with Google &amp; Sync Drive</button>
+      <div class="divider">OR</div>
+      <button id="btn-demo-mode" class="btn btn-secondary btn-block">Continue in Local / Demo Mode</button>
+      <p id="auth-msg" style="margin-top:12px; font-size:12px; color:var(--danger); min-height:16px;"></p>
+    </div>
+  </div>
+
+  <!-- APP SHELL -->
+  <div id="app">
+    <div id="sidebar-overlay" class="sidebar-overlay"></div>
+    <aside id="sidebar" class="sidebar">
+      <div class="sidebar-brand">
+        <div class="logo">L</div>
+        <span>LibraryIQ</span>
+      </div>
+      <ul class="nav-list">
+        <li><button class="nav-btn active" data-view="dashboard">📊 Dashboard</button></li>
+        <li><button class="nav-btn" data-view="catalog">📚 Catalog</button></li>
+        <li><button class="nav-btn" data-view="wishlist">✨ Wishlist</button></li>
+        <li><button class="nav-btn" data-view="settings">⚙️ Sync &amp; Data</button></li>
+      </ul>
+      <div class="sync-box">
+        <div class="sync-status">
+          <span id="sync-dot" class="dot offline"></span>
+          <span id="sync-text">Local Mode</span>
+        </div>
+        <button id="btn-sync-now" class="btn btn-secondary btn-sm btn-block" style="margin-bottom:6px;">☁️ Sync to Drive</button>
+        <button id="btn-signout" class="btn btn-danger btn-sm btn-block">Sign Out</button>
+      </div>
+    </aside>
+
+    <div class="main-wrap">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="menu-toggle" class="btn btn-secondary btn-sm menu-toggle">☰</button>
+          <strong id="page-title">Dashboard</strong>
+        </div>
+        <div class="topbar-right">
+          <button id="btn-theme" class="btn btn-secondary btn-sm">🌙</button>
+          <button id="btn-add-book" class="btn btn-primary btn-sm">+ Add Book</button>
+        </div>
+      </header>
+
+      <main class="content">
+        <!-- DASHBOARD -->
+        <section id="view-dashboard" class="view active">
+          <div class="kpi-grid" id="kpi-grid"></div>
+          <div class="charts-grid">
+            <div class="card">
+              <div class="card-header"><span class="card-title">Pages Read by Month</span></div>
+              <div class="chart-box"><canvas id="chart-velocity"></canvas></div>
+            </div>
+            <div class="card">
+              <div class="card-header"><span class="card-title">Genre Distribution</span></div>
+              <div class="chart-box"><canvas id="chart-genre"></canvas></div>
+            </div>
+            <div class="card">
+              <div class="card-header"><span class="card-title">Status Breakdown</span></div>
+              <div class="chart-box"><canvas id="chart-status"></canvas></div>
+            </div>
+            <div class="card">
+              <div class="card-header"><span class="card-title">Format Split</span></div>
+              <div class="chart-box"><canvas id="chart-format"></canvas></div>
+            </div>
+            <div class="card">
+              <div class="card-header"><span class="card-title">Top Authors</span></div>
+              <div class="chart-box"><canvas id="chart-authors"></canvas></div>
+            </div>
+            <div class="card">
+              <div class="card-header"><span class="card-title">Spending by Genre</span></div>
+              <div class="chart-box"><canvas id="chart-spend"></canvas></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- CATALOG -->
+        <section id="view-catalog" class="view">
+          <div class="card">
+            <div class="toolbar">
+              <input id="search-input" type="search" placeholder="Search title, author, genre..." />
+              <select id="filter-status">
+                <option value="all">All Statuses</option>
+                <option value="Reading">Reading</option>
+                <option value="Read">Read</option>
+                <option value="Wishlist">Wishlist</option>
+              </select>
+              <select id="filter-genre"><option value="all">All Genres</option></select>
+              <button id="toggle-layout" class="btn btn-secondary btn-sm">Table View</button>
+            </div>
+            <div id="catalog-grid" class="books-grid"></div>
+            <div id="catalog-table" class="table-wrap" style="display:none;"></div>
+          </div>
+        </section>
+
+        <!-- WISHLIST -->
+        <section id="view-wishlist" class="view">
+          <div class="card">
+            <div class="card-header">
+              <span class="card-title">Wishlist Queue</span>
+              <button class="btn btn-primary btn-sm" onclick="openBookModal(null, 'Wishlist')">+ Add to Wishlist</button>
+            </div>
+            <div id="wishlist-grid" class="books-grid"></div>
+          </div>
+        </section>
+
+        <!-- SETTINGS -->
+        <section id="view-settings" class="view">
+          <div class="charts-grid">
+            <div class="card">
+              <div class="card-header"><span class="card-title">Annual Reading Goal</span></div>
+              <div class="input-group">
+                <label for="goal-input">Target books per year</label>
+                <input id="goal-input" type="number" min="1" max="500" />
+              </div>
+              <button id="btn-save-goal" class="btn btn-primary btn-sm">Save Goal</button>
+            </div>
+            <div class="card">
+              <div class="card-header"><span class="card-title">Backup &amp; Portability</span></div>
+              <div style="display:flex; flex-wrap:wrap; gap:8px;">
+                <button id="btn-export-json" class="btn btn-secondary btn-sm">Export JSON</button>
+                <button id="btn-export-csv" class="btn btn-secondary btn-sm">Export CSV</button>
+                <label class="btn btn-secondary btn-sm" style="cursor:pointer;">
+                  Import JSON <input id="import-json" type="file" accept=".json" hidden />
+                </label>
+                <button id="btn-reset-demo" class="btn btn-danger btn-sm">Reset Sample Data</button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <nav class="bottom-nav">
+      <button class="active" data-view="dashboard">📊<span>Home</span></button>
+      <button data-view="catalog">📚<span>Catalog</span></button>
+      <button data-view="wishlist">✨<span>Wishlist</span></button>
+      <button data-view="settings">⚙️<span>Sync</span></button>
+    </nav>
+  </div>
+
+  <!-- BOOK MODAL -->
+  <div id="book-modal" class="modal-backdrop">
+    <div class="modal">
+      <div class="card-header">
+        <span class="card-title" id="modal-title">Add Book</span>
+        <button id="close-modal" class="btn btn-secondary btn-sm">✕</button>
+      </div>
+      <form id="book-form" class="form-grid">
+        <input type="hidden" id="f-id" />
+        <div class="full"><label>Title</label><input id="f-title" required /></div>
+        <div><label>Author</label><input id="f-author" required /></div>
+        <div><label>Genre</label><input id="f-genre" required placeholder="Finance, Fiction, Sci-Fi..." /></div>
+        <div>
+          <label>Status</label>
+          <select id="f-status">
+            <option>Reading</option>
+            <option>Read</option>
+            <option>Wishlist</option>
+          </select>
+        </div>
+        <div>
+          <label>Format</label>
+          <select id="f-format">
+            <option>Paperback</option>
+            <option>Hardcover</option>
+            <option>E-Book</option>
+            <option>Audiobook</option>
+          </select>
+        </div>
+        <div><label>Pages Read</label><input id="f-read" type="number" min="0" value="0" /></div>
+        <div><label>Total Pages</label><input id="f-pages" type="number" min="1" value="300" required /></div>
+        <div><label>Rating (1–5)</label><input id="f-rating" type="number" min="0" max="5" step="0.5" value="0" /></div>
+        <div><label>Price (₹)</label><input id="f-price" type="number" min="0" value="0" /></div>
+        <div class="full"><label>Month Finished / Updated (YYYY-MM)</label><input id="f-month" type="month" /></div>
+        <div class="full" style="display:flex; justify-content:flex-end; gap:8px; margin-top:6px;">
+          <button type="button" id="cancel-modal" class="btn btn-secondary">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Book</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    const DB_KEY = 'libraryiq_db_v1';
+    const CLIENT_KEY = 'libraryiq_oauth_client_id';
+    const DRIVE_FILE_NAME = 'libraryiq_db.json';
+    const SAMPLE_BOOKS = [
+      { id: 'b1', title: 'The Psychology of Money', author: 'Morgan Housel', genre: 'Finance', status: 'Read', format: 'Paperback', pagesRead: 256, totalPages: 256, rating: 5, price: 399, month: '2026-01' },
+      { id: 'b2', title: 'Atomic Habits', author: 'James Clear', genre: 'Self-Help', status: 'Read', format: 'Hardcover', pagesRead: 320, totalPages: 320, rating: 5, price: 549, month: '2026-02' },
+      { id: 'b3', title: 'Dune', author: 'Frank Herbert', genre: 'Sci-Fi', status: 'Reading', format: 'E-Book', pagesRead: 380, totalPages: 688, rating: 4.5, price: 299, month: '2026-12' },
+      { id: 'b4', title: 'Zero to One', author: 'Peter Thiel', genre: 'Business', status: 'Read', format: 'Paperback', pagesRead: 224, totalPages: 224, rating: 4, price: 350, month: '2026-03' },
+      { id: 'b5', title: 'Deep Work', author: 'Cal Newport', genre: 'Self-Help', status: 'Read', format: 'Audiobook', pagesRead: 304, totalPages: 304, rating: 4.5, price: 450, month: '2026-04' },
+      { id: 'b6', title: 'Thinking, Fast and Slow', author: 'Daniel Kahneman', genre: 'Psychology', status: 'Reading', format: 'Paperback', pagesRead: 190, totalPages: 499, rating: 4.5, price: 499, month: '2026-11' },
+      { id: 'b7', title: 'The Lean Startup', author: 'Eric Ries', genre: 'Business', status: 'Read', format: 'E-Book', pagesRead: 336, totalPages: 336, rating: 4, price: 320, month: '2026-05' },
+      { id: 'b8', title: 'Project Hail Mary', author: 'Andy Weir', genre: 'Sci-Fi', status: 'Read', format: 'Hardcover', pagesRead: 496, totalPages: 496, rating: 5, price: 699, month: '2026-07' },
+      { id: 'b9', title: 'The Intelligent Investor', author: 'Benjamin Graham', genre: 'Finance', status: 'Reading', format: 'Hardcover', pagesRead: 210, totalPages: 640, rating: 4.5, price: 799, month: '2026-10' },
+      { id: 'b10', title: 'Sapiens', author: 'Yuval Noah Harari', genre: 'History', status: 'Read', format: 'Paperback', pagesRead: 464, totalPages: 464, rating: 4.5, price: 499, month: '2026-08' },
+      { id: 'b11', title: 'Designing Data-Intensive Applications', author: 'Martin Kleppmann', genre: 'Tech', status: 'Wishlist', format: 'Paperback', pagesRead: 0, totalPages: 616, rating: 0, price: 1199, month: '2026-12' },
+      { id: 'b12', title: 'The Almanack of Naval Ravikant', author: 'Eric Jorgenson', genre: 'Finance', status: 'Wishlist', format: 'E-Book', pagesRead: 0, totalPages: 242, rating: 0, price: 199, month: '2026-12' }
+    ];
+
+    let state = loadState();
+    let tableMode = false;
+    let accessToken = null;
+    let driveFileId = null;
+    let charts = {};
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(DB_KEY);
+        if (raw) return JSON.parse(raw);
+      } catch (e) {}
+      return { goal: 20, books: structuredClone(SAMPLE_BOOKS), updatedAt: new Date().toISOString() };
+    }
+    function saveState() {
+      state.updatedAt = new Date().toISOString();
+      localStorage.setItem(DB_KEY, JSON.stringify(state));
+      if (accessToken) syncToDrive(true);
+    }
+
+    // AUTH & DRIVE SYNC
+    const savedClient = localStorage.getItem(CLIENT_KEY);
+    if (savedClient) document.getElementById('oauth-client-id').value = savedClient;
+
+    document.getElementById('btn-demo-mode').addEventListener('click', () => enterApp('Local Mode', false));
+    document.getElementById('btn-google-signin').addEventListener('click', () => {
+      const clientId = document.getElementById('oauth-client-id').value.trim();
+      const msg = document.getElementById('auth-msg');
+      if (!clientId) {
+        msg.textContent = 'Enter your Google OAuth Client ID, or click Continue in Local / Demo Mode.';
+        return;
+      }
+      localStorage.setItem(CLIENT_KEY, clientId);
+      if (!window.google || !google.accounts || !google.accounts.oauth2) {
+        msg.textContent = 'Google Identity Services script failed to load. Check your connection.';
+        return;
+      }
+      const tokenClient = google.accounts.oauth2.initTokenClient({
+        client_id: clientId,
+        scope: 'https://www.googleapis.com/auth/drive.appdata',
+        callback: async (resp) => {
+          if (resp.error) { msg.textContent = resp.error; return; }
+          accessToken = resp.access_token;
+          await loadFromDrive();
+          enterApp('Google Drive Connected', true);
+        }
+      });
+      tokenClient.requestAccessToken();
+    });
+
+    function enterApp(statusLabel, online) {
+      document.getElementById('auth-gate').style.display = 'none';
+      document.getElementById('app').style.display = 'block';
+      document.getElementById('sync-text').textContent = statusLabel;
+      document.getElementById('sync-dot').classList.toggle('offline', !online);
+      renderAll();
+    }
+
+    document.getElementById('btn-signout').addEventListener('click', () => {
+      accessToken = null;
+      document.getElementById('app').style.display = 'none';
+      document.getElementById('auth-gate').style.display = 'flex';
+    });
+
+    async function loadFromDrive() {
+      try {
+        const res = await fetch(`https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=name='${DRIVE_FILE_NAME}'&fields=files(id,name)`, {
+          headers: { Authorization: `Bearer ${accessToken}` }
+        });
+        const data = await res.json();
+        if (data.files && data.files.length) {
+          driveFileId = data.files[0].id;
+          const fileRes = await fetch(`https://www.googleapis.com/drive/v3/files/${driveFileId}?alt=media`, {
+            headers: { Authorization: `Bearer ${accessToken}` }
+          });
+          const remote = await fileRes.json();
+          if (remote && Array.isArray(remote.books)) {
+            state = remote;
+            localStorage.setItem(DB_KEY, JSON.stringify(state));
+          }
+        }
+      } catch (e) { console.warn('Drive load skipped:', e); }
+    }
+
+    async function syncToDrive(silent = false) {
+      if (!accessToken) {
+        if (!silent) alert('Sign in with Google OAuth Client ID to sync with Drive.');
+        return;
+      }
+      const metadata = { name: DRIVE_FILE_NAME, parents: driveFileId ? undefined : ['appDataFolder'] };
+      const form = new FormData();
+      form.append('metadata', new Blob([JSON.stringify(metadata)], { type: 'application/json' }));
+      form.append('file', new Blob([JSON.stringify(state)], { type: 'application/json' }));
+      const url = driveFileId
+        ? `https://www.googleapis.com/upload/drive/v3/files/${driveFileId}?uploadType=multipart`
+        : 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart';
+      try {
+        const res = await fetch(url, {
+          method: driveFileId ? 'PATCH' : 'POST',
+          headers: { Authorization: `Bearer ${accessToken}` },
+          body: form
+        });
+        const json = await res.json();
+        if (json.id) driveFileId = json.id;
+        document.getElementById('sync-text').textContent = 'Synced just now';
+      } catch (e) {
+        if (!silent) alert('Drive sync failed.');
+      }
+    }
+    document.getElementById('btn-sync-now').addEventListener('click', () => syncToDrive(false));
+
+    // NAVIGATION & THEME
+    function switchView(name) {
+      document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+      document.getElementById(`view-${name}`).classList.add('active');
+      document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === name));
+      document.getElementById('page-title').textContent = name.charAt(0).toUpperCase() + name.slice(1);
+      document.getElementById('sidebar').classList.remove('open');
+      document.getElementById('sidebar-overlay').classList.remove('open');
+      if (name === 'dashboard') renderCharts();
+    }
+    document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => switchView(b.dataset.view)));
+    document.getElementById('menu-toggle').addEventListener('click', () => {
+      document.getElementById('sidebar').classList.toggle('open');
+      document.getElementById('sidebar-overlay').classList.toggle('open');
+    });
+    document.getElementById('sidebar-overlay').addEventListener('click', () => {
+      document.getElementById('sidebar').classList.remove('open');
+      document.getElementById('sidebar-overlay').classList.remove('open');
+    });
+    document.getElementById('btn-theme').addEventListener('click', () => {
+      const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+      document.documentElement.dataset.theme = next;
+      document.getElementById('btn-theme').textContent = next === 'dark' ? '☀️' : '🌙';
+      renderCharts();
+    });
+
+    // RENDERING
+    function renderAll() {
+      renderKPIs();
+      renderGenreOptions();
+      renderCatalog();
+      renderWishlist();
+      document.getElementById('goal-input').value = state.goal;
+      renderCharts();
+    }
+
+    function renderKPIs() {
+      const total = state.books.length;
+      const read = state.books.filter(b => b.status === 'Read').length;
+      const reading = state.books.filter(b => b.status === 'Reading').length;
+      const pages = state.books.reduce((s, b) => s + Number(b.pagesRead || 0), 0);
+      const spend = state.books.reduce((s, b) => s + Number(b.price || 0), 0);
+      const pct = Math.min(100, Math.round((read / (state.goal || 1)) * 100));
+      document.getElementById('kpi-grid').innerHTML = `
+        <div class="kpi-card"><div class="kpi-label">Total Books</div><div class="kpi-val">${total}</div><div class="kpi-sub">${reading} currently reading</div></div>
+        <div class="kpi-card"><div class="kpi-label">Completed</div><div class="kpi-val">${read} / ${state.goal}</div><div class="kpi-sub">${pct}% of annual goal</div></div>
+        <div class="kpi-card"><div class="kpi-label">Pages Read</div><div class="kpi-val">${pages.toLocaleString()}</div><div class="kpi-sub">Across all books</div></div>
+        <div class="kpi-card"><div class="kpi-label">Library Value</div><div class="kpi-val">₹${spend.toLocaleString()}</div><div class="kpi-sub">Total tracked spend</div></div>
+      `;
+    }
+
+    function renderGenreOptions() {
+      const sel = document.getElementById('filter-genre');
+      const cur = sel.value;
+      const genres = [...new Set(state.books.map(b => b.genre))].sort();
+      sel.innerHTML = `<option value="all">All Genres</option>` + genres.map(g => `<option value="${g}">${g}</option>`).join('');
+      if (genres.includes(cur)) sel.value = cur;
+    }
+
+    function bookCardHTML(b) {
+      const pct = Math.min(100, Math.round(((b.pagesRead || 0) / (b.totalPages || 1)) * 100));
+      const badgeCls = b.status === 'Read' ? 'badge-read' : b.status === 'Reading' ? 'badge-reading' : 'badge-wishlist';
+      return `
+        <div class="book-card">
+          <div class="book-top">
+            <div>
+              <div class="book-title">${b.title}</div>
+              <div class="book-author">${b.author} • ${b.genre}</div>
+            </div>
+            <span class="badge ${badgeCls}">${b.status}</span>
+          </div>
+          <div class="progress-bar"><div class="progress-fill" style="width:${pct}%"></div></div>
+          <div class="book-meta"><span>${b.pagesRead}/${b.totalPages} p (${pct}%)</span><span>${b.format} • ₹${b.price}</span></div>
+          <div class="book-actions">
+            <button class="btn btn-secondary btn-sm" onclick="bumpPages('${b.id}', -10)">-10p</button>
+            <button class="btn btn-secondary btn-sm" onclick="bumpPages('${b.id}', 20)">+20p</button>
+            <button class="btn btn-secondary btn-sm" onclick="openBookModal('${b.id}')">Edit</button>
+            <button class="btn btn-danger btn-sm" onclick="deleteBook('${b.id}')">Del</button>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderCatalog() {
+      const q = document.getElementById('search-input').value.toLowerCase();
+      const st = document.getElementById('filter-status').value;
+      const gn = document.getElementById('filter-genre').value;
+      const list = state.books.filter(b =>
+        (st === 'all' || b.status === st) &&
+        (gn === 'all' || b.genre === gn) &&
+        (`${b.title} ${b.author} ${b.genre}`.toLowerCase().includes(q))
+      );
+      document.getElementById('catalog-grid').innerHTML = list.map(bookCardHTML).join('') || '<p style="color:var(--muted)">No matching books.</p>';
+      document.getElementById('catalog-table').innerHTML = `
+        <table>
+          <thead><tr><th>Title</th><th>Author</th><th>Genre</th><th>Status</th><th>Progress</th><th>Format</th><th>Actions</th></tr></thead>
+          <tbody>${list.map(b => `<tr>
+            <td><strong>${b.title}</strong></td><td>${b.author}</td><td>${b.genre}</td>
+            <td>${b.status}</td><td>${b.pagesRead}/${b.totalPages}</td><td>${b.format}</td>
+            <td><button class="btn btn-secondary btn-sm" onclick="openBookModal('${b.id}')">Edit</button></td>
+          </tr>`).join('')}</tbody>
+        </table>`;
+    }
+    function renderWishlist() {
+      const list = state.books.filter(b => b.status === 'Wishlist');
+      document.getElementById('wishlist-grid').innerHTML = list.map(bookCardHTML).join('') || '<p style="color:var(--muted)">Your wishlist is empty.</p>';
+    }
+
+    ['search-input', 'filter-status', 'filter-genre'].forEach(id => document.getElementById(id).addEventListener('input', renderCatalog));
+    document.getElementById('toggle-layout').addEventListener('click', (e) => {
+      tableMode = !tableMode;
+      document.getElementById('catalog-grid').style.display = tableMode ? 'none' : 'grid';
+      document.getElementById('catalog-table').style.display = tableMode ? 'block' : 'none';
+      e.target.textContent = tableMode ? 'Grid View' : 'Table View';
+    });
+
+    function bumpPages(id, delta) {
+      const b = state.books.find(x => x.id === id);
+      if (!b) return;
+      b.pagesRead = Math.max(0, Math.min(b.totalPages, Number(b.pagesRead || 0) + delta));
+      if (b.pagesRead >= b.totalPages) b.status = 'Read';
+      else if (b.pagesRead > 0 && b.status === 'Wishlist') b.status = 'Reading';
+      saveState(); renderAll();
+    }
+    function deleteBook(id) {
+      if (!confirm('Remove this book?')) return;
+      state.books = state.books.filter(x => x.id !== id);
+      saveState(); renderAll();
+    }
+
+    // MODAL
+    const modal = document.getElementById('book-modal');
+    function openBookModal(id = null, defaultStatus = 'Reading') {
+      const b = id ? state.books.find(x => x.id === id) : null;
+      document.getElementById('modal-title').textContent = b ? 'Edit Book' : 'Add Book';
+      document.getElementById('f-id').value = b?.id || '';
+      document.getElementById('f-title').value = b?.title || '';
+      document.getElementById('f-author').value = b?.author || '';
+      document.getElementById('f-genre').value = b?.genre || '';
+      document.getElementById('f-status').value = b?.status || defaultStatus;
+      document.getElementById('f-format').value = b?.format || 'Paperback';
+      document.getElementById('f-read').value = b?.pagesRead ?? 0;
+      document.getElementById('f-pages').value = b?.totalPages ?? 300;
+      document.getElementById('f-rating').value = b?.rating ?? 0;
+      document.getElementById('f-price').value = b?.price ?? 0;
+      document.getElementById('f-month').value = b?.month || new Date().toISOString().slice(0, 7);
+      modal.classList.add('open');
+    }
+    document.getElementById('btn-add-book').addEventListener('click', () => openBookModal());
+    document.getElementById('close-modal').addEventListener('click', () => modal.classList.remove('open'));
+    document.getElementById('cancel-modal').addEventListener('click', () => modal.classList.remove('open'));
+    document.getElementById('book-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const id = document.getElementById('f-id').value || ('b_' + Date.now());
+      const entry = {
+        id,
+        title: document.getElementById('f-title').value.trim(),
+        author: document.getElementById('f-author').value.trim(),
+        genre: document.getElementById('f-genre').value.trim(),
+        status: document.getElementById('f-status').value,
+        format: document.getElementById('f-format').value,
+        pagesRead: Number(document.getElementById('f-read').value || 0),
+        totalPages: Number(document.getElementById('f-pages').value || 1),
+        rating: Number(document.getElementById('f-rating').value || 0),
+        price: Number(document.getElementById('f-price').value || 0),
+        month: document.getElementById('f-month').value
+      };
+      const idx = state.books.findIndex(x => x.id === id);
+      if (idx >= 0) state.books[idx] = entry; else state.books.unshift(entry);
+      saveState(); modal.classList.remove('open'); renderAll();
+    });
+
+    // SETTINGS
+    document.getElementById('btn-save-goal').addEventListener('click', () => {
+      state.goal = Math.max(1, Number(document.getElementById('goal-input').value || 1));
+      saveState(); renderKPIs();
+    });
+    document.getElementById('btn-export-json').addEventListener('click', () => downloadFile('libraryiq_db.json', JSON.stringify(state, null, 2), 'application/json'));
+    document.getElementById('btn-export-csv').addEventListener('click', () => {
+      const cols = ['title', 'author', 'genre', 'status', 'format', 'pagesRead', 'totalPages', 'rating', 'price', 'month'];
+      const csv = [cols.join(','), ...state.books.map(b => cols.map(c => `"${String(b[c] ?? '').replace(/"/g, '""')}"`).join(','))].join('\n');
+      downloadFile('libraryiq_books.csv', csv, 'text/csv');
+    });
+    document.getElementById('import-json').addEventListener('change', (e) => {
+      const file = e.target.files[0]; if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(reader.result);
+          if (Array.isArray(parsed.books)) { state = parsed; saveState(); renderAll(); }
+        } catch (err) { alert('Invalid JSON file.'); }
+      };
+      reader.readAsText(file);
+    });
+    document.getElementById('btn-reset-demo').addEventListener('click', () => {
+      if (!confirm('Reset to sample 12 books?')) return;
+      state = { goal: 20, books: structuredClone(SAMPLE_BOOKS), updatedAt: new Date().toISOString() };
+      saveState(); renderAll();
+    });
+    function downloadFile(name, content, type) {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([content], { type }));
+      a.download = name; a.click();
+    }
+
+    // CHARTS
+    function renderCharts() {
+      const dark = document.documentElement.dataset.theme === 'dark';
+      const txt = dark ? '#e6edf7' : '#162033';
+      const grid = dark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)';
+      const palette = ['#3b82f6', '#8b5cf6', '#10b981', '#f59e0b', '#ef4444', '#06b6d4', '#ec4899'];
+
+      Object.values(charts).forEach(c => c.destroy());
+      charts = {};
+
+      const groupSum = (fn, valFn = () => 1) => {
+        const m = {};
+        state.books.forEach(b => { const k = fn(b) || 'Other'; m[k] = (m[k] || 0) + valFn(b); });
+        return m;
+      };
+
+      const baseOpts = {
+        responsive: true, maintainAspectRatio: false,
+        plugins: { legend: { labels: { color: txt } } },
+        scales: { x: { ticks: { color: txt }, grid: { color: grid } }, y: { ticks: { color: txt }, grid: { color: grid } } }
+      };
+      const pieOpts = { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { color: txt } } } };
+
+      const byMonth = groupSum(b => b.month || '2026-12', b => Number(b.pagesRead || 0));
+      const mKeys = Object.keys(byMonth).sort();
+      charts.velocity = new Chart(document.getElementById('chart-velocity'), {
+        type: 'line',
+        data: { labels: mKeys, datasets: [{ label: 'Pages Read', data: mKeys.map(k => byMonth[k]), borderColor: '#3b82f6', backgroundColor: 'rgba(59,130,246,0.18)', fill: true, tension: 0.35 }] },
+        options: baseOpts
+      });
+
+      const byGenre = groupSum(b => b.genre);
+      charts.genre = new Chart(document.getElementById('chart-genre'), {
+        type: 'doughnut',
+        data: { labels: Object.keys(byGenre), datasets: [{ data: Object.values(byGenre), backgroundColor: palette }] },
+        options: pieOpts
+      });
+
+      const byStatus = groupSum(b => b.status);
+      charts.status = new Chart(document.getElementById('chart-status'), {
+        type: 'bar',
+        data: { labels: Object.keys(byStatus), datasets: [{ label: 'Books', data: Object.values(byStatus), backgroundColor: ['#10b981', '#3b82f6', '#f59e0b'] }] },
+        options: baseOpts
+      });
+
+      const byFormat = groupSum(b => b.format);
+      charts.format = new Chart(document.getElementById('chart-format'), {
+        type: 'pie',
+        data: { labels: Object.keys(byFormat), datasets: [{ data: Object.values(byFormat), backgroundColor: palette }] },
+        options: pieOpts
+      });
+
+      const byAuthor = groupSum(b => b.author);
+      const topA = Object.entries(byAuthor).sort((a, b) => b[1] - a[1]).slice(0, 6);
+      charts.authors = new Chart(document.getElementById('chart-authors'), {
+        type: 'bar',
+        data: { labels: topA.map(x => x[0]), datasets: [{ label: 'Books', data: topA.map(x => x[1]), backgroundColor: '#8b5cf6' }] },
+        options: { ...baseOpts, indexAxis: 'y' }
+      });
+
+      const bySpend = groupSum(b => b.genre, b => Number(b.price || 0));
+      charts.spend = new Chart(document.getElementById('chart-spend'), {
+        type: 'bar',
+        data: { labels: Object.keys(bySpend), datasets: [{ label: 'Spend (₹)', data: Object.values(bySpend), backgroundColor: '#06b6d4' }] },
+        options: baseOpts
+      });
+    }
+  </script>
+</body>
+</html>
