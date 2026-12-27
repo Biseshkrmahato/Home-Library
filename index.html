@@ -6,7 +6,7 @@
   <title>LibraryIQ — Personal Library Manager</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icon-192.png">
-  <meta name="theme-color" content="#1f5c45">
+  <meta name="theme-color" content="#1b2750">
   <script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
@@ -66,6 +66,26 @@ nav{position:fixed;bottom:0;left:0;right:0;z-index:20;justify-content:space-arou
 [hidden]{display:none!important}header{flex-wrap:wrap}
 .cover{position:relative}.cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 #cover-preview{width:60px;height:90px;object-fit:cover;border-radius:4px}
+/* THEME: ink blue and brass */
+:root{--bg:#f4f5f9;--surface:#fff;--border:#dde0ea;--text:#18213a;--muted:#5c6480;--primary:#27407a;--on:#fff;--brass:#d5a142;--ink:#1b2750}
+[data-theme=dark]{--bg:#0e1220;--surface:#181e32;--border:#2d3552;--text:#eaecf5;--muted:#9ea6c2;--primary:#e3b75c;--on:#17150d;--ink:#161d36}
+header{background:var(--ink);border-bottom:3px solid var(--brass);color:#fff;position:sticky;top:0;z-index:20}
+header h1{font-size:23px}
+header nav button{color:#c3c9e0}header nav button.active{color:#fff;background:rgba(255,255,255,.13)}
+header .btn{background:var(--brass);border-color:var(--brass);color:#1b1607}
+#kpi-grid{background:var(--ink);color:#fff;border-radius:16px;padding:22px 24px}
+#kpi-grid .summary b{font-size:38px;font-family:Charter,Georgia,serif;color:var(--brass)}
+#kpi-grid .progress-bar{height:8px;background:rgba(255,255,255,.18)}#kpi-grid .progress-fill{background:var(--brass)}
+h2::after{content:"";display:block;width:32px;height:3px;background:var(--brass);margin-top:4px;border-radius:2px}
+.books-grid>div{display:flex;flex-direction:column;padding-bottom:8px;border-bottom:4px solid var(--border);border-radius:2px}
+.cover{box-shadow:inset 6px 0 rgba(0,0,0,.22),0 8px 18px rgba(20,28,60,.2);transition:transform .15s}
+.cover:hover{transform:translateY(-3px)}
+.charts-grid>div{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:18px;margin-top:28px}.charts-grid h2{margin-top:0}
+.btn,input,select{border-radius:10px}
+#auth-gate{background:var(--ink);color:#fff}#auth-gate p,#auth-gate .divider{color:#c3c9e0}
+#auth-gate .btn{background:transparent;border-color:#5a6794;color:#fff}#auth-gate .btn-primary{background:var(--brass);border-color:var(--brass);color:#1b1607}
+@media(max-width:640px){header nav{background:var(--ink);border-top:3px solid var(--brass)}}
+@media(prefers-reduced-motion:reduce){.cover{transition:none}}
 </style>
 </head>
 <body>
@@ -540,7 +560,7 @@ nav{position:fixed;bottom:0;left:0;right:0;z-index:20;justify-content:space-arou
         return m;
       };
 
-      const green = dark ? '#7cc4a4' : '#1f5c45';
+      const green = dark ? '#e3b75c' : '#27407a';
       const opts = axis => ({ responsive: true, maintainAspectRatio: false, indexAxis: axis, plugins: { legend: { display: false } },
         scales: { x: { beginAtZero: true, ticks: { color: txt, precision: 0 }, grid: { display: false } }, y: { beginAtZero: true, ticks: { color: txt, precision: 0 }, grid: { color: grid } } } });
       const bar = (id, labels, data, label, axis) => new Chart($(id), { type: 'bar',
