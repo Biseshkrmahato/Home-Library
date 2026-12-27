@@ -47,7 +47,7 @@ LibraryIQ is a lightweight tracker for your books and magazines. It needs no app
 
 ### 📊 Dashboard
 
-- Number of books you own and their total value in ₹ (Wishlist excluded)
+- Number of books you own and their total value, shown per currency (Wishlist excluded)
 - Books read against your yearly goal, and what you are reading now
 - Charts for pages by month and genre distribution
 - **Pick my next read**: a random book from your To Be Read pile, optionally by genre
@@ -64,7 +64,8 @@ LibraryIQ is a lightweight tracker for your books and magazines. It needs no app
 
 - Fill details from a typed ISBN, a barcode or a photo of the cover (Open Library and Google Books)
 - Read cover text in English and Indian languages (choose **Language on the cover**); adding a cover photo also reads it while the title is empty
-- Price is filled in when Google Books has an Indian (₹) price
+- **Search by name**: type a title and pick from the matches
+- Price is filled in when Google Books has one, and can be in any of the listed currencies
 - Genre is detected from book data; if it can't be, you pick it from a pop-up
 - **Bulk scan**: scan books one after another, each saved as To Be Read
 - Magazine barcodes (ISSN, starting 977) are recognised
