@@ -201,7 +201,7 @@ h2::after{content:"";display:block;width:32px;height:3px;background:var(--brass)
           <label class="btn">Take cover photo<input id="cover-camera" type="file" accept="image/*" capture="environment" hidden></label>
           <label class="btn">Choose from gallery<input id="cover-input" type="file" accept="image/*" hidden></label>
           <button type="button" id="cover-remove" class="btn" hidden>Remove cover</button></div>
-        <div class="full"><label>Title</label><input id="f-title" required /></div>
+        <div class="full"><label>Title</label><input id="f-title" required /><button type="button" id="btn-name" class="btn btn-sm" style="margin-top:6px">Search by name</button><div id="name-matches" class="row" style="flex-direction:column;align-items:stretch;margin-top:6px"></div></div>
         <div><label>Author</label><input id="f-author" required /></div>
         <div><label>Genre</label><input id="f-genre" list="genre-list" required placeholder="Finance, Fiction, Sci-Fi..." /></div>
         <div>
@@ -215,7 +215,7 @@ h2::after{content:"";display:block;width:32px;height:3px;background:var(--brass)
         </div>
         <div><label>Pages Read</label><input id="f-read" type="number" min="0" value="0" /></div>
         <div><label>Total Pages</label><input id="f-pages" type="number" min="1" value="300" required /></div>
-        <div><label>Price (₹)</label><input id="f-price" type="number" min="0" value="0" /></div>
+        <div><label>Price</label><select id="f-currency" aria-label="Currency" style="margin-bottom:6px"></select><input id="f-price" type="number" min="0" value="0" /></div>
         <div><label>Magazine issue</label><input id="f-issue" placeholder="Jan 2027 or No. 12"></div>
         <div><label>Shelf location</label><input id="f-shelf" placeholder="Study, shelf 2"></div>
         <details><summary>More details</summary><div><div>
@@ -428,8 +428,10 @@ h2::after{content:"";display:block;width:32px;height:3px;background:var(--brass)
       const read = state.books.filter(b => b.status === 'Read' && (!b.month || b.month.startsWith(year))).length;
       const pct = Math.min(100, Math.round(read / (state.goal || 1) * 100));
       const owned = state.books.filter(b => b.status !== 'Wishlist');
-      const value = owned.reduce((t, b) => t + (Number(b.price) || 0), 0);
-      $('kpi-grid').innerHTML = `<p class="summary"><b>${owned.length}</b> books in your library, worth <b>₹${value.toLocaleString('en-IN')}</b></p>
+      const totals = {};
+      owned.forEach(b => { if (Number(b.price)) totals[b.currency || 'INR'] = (totals[b.currency || 'INR'] || 0) + Number(b.price); });
+      const value = Object.entries(totals).map(([c, t]) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: c, minimumFractionDigits: 0 }).format(t)).join(' + ') || '₹0';
+      $('kpi-grid').innerHTML = `<p class="summary"><b>${owned.length}</b> books in your library, worth <b>${value}</b></p>
         <p class="summary"><b>${read}</b> of ${state.goal} books read this year</p>
         <div class="progress-bar"><div class="progress-fill" style="width:${pct}%"></div></div>`;
       $('reading-grid').innerHTML = state.books.filter(b => b.status === 'Reading').map(bookCardHTML).join('') || '<p class="empty">Nothing on the go. Add a book to start.</p>';
@@ -522,12 +524,13 @@ h2::after{content:"";display:block;width:32px;height:3px;background:var(--brass)
       document.getElementById('f-pages').value = b?.totalPages ?? 300;
       document.getElementById('f-rating').value = b?.rating ?? 0;
       document.getElementById('f-price').value = b?.price ?? 0;
+      setCurrency(b?.currency);
       document.getElementById('f-month').value = b?.month || new Date().toISOString().slice(0, 7);
       $('edit-actions').style.display = b ? 'flex' : 'none';
       $('m-lend').textContent = b?.lentTo ? `Returned by ${b.lentTo}` : 'Lend';
       modal.querySelector('details').open = false;
       setCover(b?.cover || '', b?.coverUrl);
-      job++; $('matches').innerHTML = '';
+      job++; $('matches').innerHTML = ''; $('name-matches').textContent = '';
       modal.classList.add('open');
     }
     document.getElementById('btn-add-book').addEventListener('click', () => openBookModal());
@@ -557,6 +560,7 @@ h2::after{content:"";display:block;width:32px;height:3px;background:var(--brass)
         totalPages: Number(document.getElementById('f-pages').value || 1),
         rating: Number(document.getElementById('f-rating').value || 0),
         price: Number(document.getElementById('f-price').value || 0),
+        currency: $('f-currency').value,
         month: document.getElementById('f-month').value,
         issue: $('f-issue').value.trim(),
         shelf: $('f-shelf').value.trim()
@@ -582,7 +586,7 @@ h2::after{content:"";display:block;width:32px;height:3px;background:var(--brass)
     });
     document.getElementById('btn-export-json').addEventListener('click', () => downloadFile('libraryiq_db.json', JSON.stringify(state, null, 2), 'application/json'));
     document.getElementById('btn-export-csv').addEventListener('click', () => {
-      const cols = ['isbn', 'lentTo', 'lentOn', 'title', 'author', 'genre', 'status', 'format', 'pagesRead', 'totalPages', 'rating', 'price', 'month', 'issue', 'shelf'];
+      const cols = ['isbn', 'lentTo', 'lentOn', 'title', 'author', 'genre', 'status', 'format', 'pagesRead', 'totalPages', 'rating', 'price', 'currency', 'month', 'issue', 'shelf'];
       const csv = [cols.join(','), ...state.books.map(b => cols.map(c => `"${String(b[c] ?? '').replace(/"/g, '""')}"`).join(','))].join('\n');
       downloadFile('libraryiq_books.csv', csv, 'text/csv');
     });
@@ -706,9 +710,14 @@ h2::after{content:"";display:block;width:32px;height:3px;background:var(--brass)
       }
       return best || (novel ? 'Fiction' : 'Non-Fiction');
     }
+    const priceOf = list => {
+      const all = list.filter(p => p?.amount);
+      const p = all.find(p => p.currencyCode === 'INR') || all[0];
+      return { price: p?.amount || 0, currency: p?.currencyCode || 'INR' };
+    };
     const fromGoogle = v => ({ title: v.volumeInfo.title, author: (v.volumeInfo.authors || []).join(', '), pages: v.volumeInfo.pageCount,
       subjects: v.volumeInfo.categories || [], coverUrl: v.volumeInfo.imageLinks?.thumbnail?.replace('http:', 'https:'), isbn: v.volumeInfo.industryIdentifiers?.find(x => x.type === 'ISBN_13')?.identifier,
-      price: [v.saleInfo?.listPrice, v.saleInfo?.retailPrice].find(p => p?.currencyCode === 'INR')?.amount || 0 });
+      ...priceOf([v.saleInfo?.listPrice, v.saleInfo?.retailPrice]) });
     const fromOpen = d => ({ title: d.title, author: (d.author_name || []).slice(0, 2).join(', '), pages: d.number_of_pages_median,
       subjects: d.subject || [], coverUrl: d.cover_i ? `https://covers.openlibrary.org/b/id/${d.cover_i}-M.jpg` : undefined, isbn: d.isbn?.find(x => x.length === 13) });
     const openSearch = async (q, n) => (await getJSON(`https://openlibrary.org/search.json?${q}&limit=${n}&fields=cover_i,title,author_name,number_of_pages_median,subject,isbn`)).docs?.map(fromOpen) || [];
@@ -721,7 +730,7 @@ h2::after{content:"";display:block;width:32px;height:3px;background:var(--brass)
       const found = b.subjects.length ? genreOf(b.subjects) : '';
       $('f-genre').value = found === 'Non-Fiction' ? '' : found; syncAuthor(); // 'Non-Fiction' is only the fallback guess
       if (b.pages) $('f-pages').value = b.pages;
-      if (b.price) $('f-price').value = b.price;
+      if (b.price) { $('f-price').value = b.price; setCurrency(b.currency); }
       if (b.isbn) $('f-isbn').value = b.isbn;
       $('matches').innerHTML = '';
       if (!$('f-genre').value) askGenre();
@@ -750,6 +759,7 @@ h2::after{content:"";display:block;width:32px;height:3px;background:var(--brass)
       $('f-title').value = last?.title || '';
       $('f-author').value = last?.author || '';
       $('f-price').value = last?.price || 0;
+      setCurrency(last?.currency);
       $('f-pages').value = last?.totalPages || 100;
       syncAuthor();
       say(last ? `Filled from your last issue of “${last.title}”. Check the price, then save.` : 'New magazine. Add the title and price, then save.');
@@ -776,7 +786,7 @@ h2::after{content:"";display:block;width:32px;height:3px;background:var(--brass)
         subjects = subjects.concat(alt?.subjects || []);
       }
       fill({ title: g?.title || o.title, author: g?.author || o.author, pages: g?.pages || o?.pages,
-        subjects, price: g?.price, coverUrl: o?.coverUrl || g?.coverUrl, isbn });
+        subjects, price: g?.price, currency: g?.currency, coverUrl: o?.coverUrl || g?.coverUrl, isbn });
     }
 
     // NEXT TO READ
@@ -799,14 +809,14 @@ h2::after{content:"";display:block;width:32px;height:3px;background:var(--brass)
       if (/^977\d{10}$/.test(code)) {
         const isbn = issnFrom(code), last = state.books.find(b => b.isbn === isbn);
         if (!last) return bulkLog(`New magazine ${isbn}: add the first issue with “Add book”.`);
-        book = { isbn, title: last.title, author: last.author, genre: 'Magazine', totalPages: last.totalPages, price: last.price };
+        book = { isbn, title: last.title, author: last.author, genre: 'Magazine', totalPages: last.totalPages, price: last.price, currency: last.currency };
       } else {
         const [[o], [g]] = await Promise.all([openSearch(`isbn=${code}`, 1), googleSearch(`isbn:${code}`, 1)]);
         if (!o && !g) { bulkSeen.delete(code); return bulkLog(`${code}: not found. Add it with “Add book”.`); }
         const subjects = [...(g?.subjects || []), ...(o?.subjects || [])];
         const genre = subjects.length ? genreOf(subjects) : 'Non-Fiction';
         book = { isbn: code, title: g?.title || o.title, author: g?.author || o.author || '', genre: genre === 'Non-Fiction' ? 'Uncategorised' : genre,
-          totalPages: g?.pages || o?.pages || 300, price: g?.price || 0, coverUrl: o?.coverUrl || g?.coverUrl };
+          totalPages: g?.pages || o?.pages || 300, price: g?.price || 0, currency: g?.currency || 'INR', coverUrl: o?.coverUrl || g?.coverUrl };
       }
       const twin = findDuplicate(book);
       if (twin) return bulkLog(`Already in library: ${twin.title}`);
@@ -831,6 +841,39 @@ h2::after{content:"";display:block;width:32px;height:3px;background:var(--brass)
     $('bulk-isbn').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); bulkAdd(e.target.value); e.target.value = ''; } });
     $('bulk-done').addEventListener('click', () => $('bulk-dialog').close());
     $('bulk-dialog').addEventListener('close', stopBulk);
+
+    const CURRENCIES = ['INR', 'USD', 'GBP', 'EUR', 'BDT', 'AED', 'AUD', 'CAD', 'SGD', 'JPY', 'CNY', 'NPR', 'LKR'];
+    $('f-currency').innerHTML = CURRENCIES.map(c => `<option>${c}</option>`).join('');
+    function setCurrency(c = 'INR') {
+      if (![...$('f-currency').options].some(o => o.value === c)) $('f-currency').add(new Option(c));
+      $('f-currency').value = c;
+    }
+
+    async function searchByName() {
+      const title = $('f-title').value.trim(), box = $('name-matches');
+      if (title.length < 2) return box.textContent = 'Type part of the title first.';
+      const mine = ++job;
+      box.textContent = 'Searching...';
+      const q = encodeURIComponent(title);
+      const [g, o] = await Promise.all([googleSearch(q, 5), openSearch(`q=${q}`, 5)]);
+      if (mine !== job) return;
+      const seen = new Set();
+      const found = [...g, ...o].filter(b => { const k = plain(b.title) + plain(b.author); return !seen.has(k) && seen.add(k); }).slice(0, 6);
+      box.textContent = found.length ? '' : 'No match. Type the details yourself.';
+      found.forEach(b => {
+        const btn = document.createElement('button');
+        btn.type = 'button'; btn.className = 'btn'; btn.textContent = `${b.title}, ${b.author}`;
+        btn.style.whiteSpace = 'normal';
+        btn.onclick = () => {
+          // Clear the last book's ISBN, price and cover before filling in the chosen one.
+          $('f-isbn').value = ''; $('f-price').value = 0; setCurrency(); setCover('', '');
+          box.textContent = ''; fill(b);
+        };
+        box.append(btn);
+      });
+    }
+    $('btn-name').addEventListener('click', searchByName);
+    $('f-title').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); searchByName(); } });
 
     const ALL_GENRES = [...GENRES.map(g => g[0]), 'Fiction', 'Non-Fiction'];
     $('genre-list').innerHTML = ALL_GENRES.map(g => `<option value="${g}">`).join('');
@@ -1001,7 +1044,7 @@ h2::after{content:"";display:block;width:32px;height:3px;background:var(--brass)
         const total = Number(get('totalpages', 'number of pages')) || 300;
         const b = { id: `csv_${run}_${n}`, title: get('title'), author: get('author'), genre: get('genre') || 'Other', status,
           format: get('format', 'binding') || 'Paperback', totalPages: total, pagesRead: Number(get('pagesread')) || (status === 'Read' ? total : 0),
-          rating: Number(get('rating', 'my rating')) || 0, price: Number(get('price')) || 0, month: get('month'),
+          rating: Number(get('rating', 'my rating')) || 0, price: Number(get('price')) || 0, currency: get('currency').toUpperCase().match(/^[A-Z]{3}$/)?.[0] || 'INR', month: get('month'),
           isbn: get('isbn', 'isbn13'), lentTo: get('lentto'), lentOn: get('lenton'), issue: get('issue'), shelf: get('shelf') };
         const reimport = b.genre === 'Magazine' && state.books.some(x => !x.id.startsWith(`csv_${run}_`) && ['title', 'isbn', 'month', 'price', 'issue'].every(k => String(x[k] ?? '') === String(b[k] ?? '')));
         if (!b.title || reimport || findDuplicate(b)) return;
