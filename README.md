@@ -2,7 +2,7 @@
 
 # 📚 LibraryIQ
 
-**Personal library manager: books, reading progress, wishlist, goals and spending, all in your browser.**
+**Scan your shelves, track your reading and see what your library is worth, all in your browser.**
 
 [![Live Demo](https://img.shields.io/badge/Live%20Demo-GitHub%20Pages-1f5c45?style=for-the-badge)](https://biseshkrmahato.github.io/LibraryIQ/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=for-the-badge)](LICENSE)
@@ -24,6 +24,7 @@
 - [Overview](#overview)
 - [Features](#features)
 - [Getting Started](#getting-started)
+- [Adding Books](#adding-books)
 - [Data Storage & Sync](#data-storage--sync)
 - [Setup Guides](#setup-guides)
 - [Technology](#technology)
@@ -38,56 +39,84 @@
 
 ## Overview
 
-LibraryIQ is a lightweight, browser-based library tracker. It needs no application server, stores your data in your browser and can sync it to your own Google Drive.
+LibraryIQ is a lightweight tracker for your books and magazines. It needs no application server, stores your data in your browser and can sync it to your own Google Drive.
 
 ---
 
 ## Features
 
-### 📊 Dashboard & Analytics
+### 📊 Dashboard
 
-| Area | Details |
-|------|---------|
-| **Progress** | Books read against your yearly goal, and what you are reading now |
-| **Charts** | Pages by month and genre distribution |
+- Number of books you own and their total value in ₹ (Wishlist excluded)
+- Books read against your yearly goal, and what you are reading now
+- Charts for pages by month and genre distribution
+- **Pick my next read**: a random book from your To Be Read pile, optionally by genre
 
 ### 📖 Catalog
 
-- Add, edit and delete books with title, author, genre, format, rating, price and month
-- Search by title, author or genre, and filter by status or genre
+- Four statuses: **To Be Read** (default for new books), **Reading**, **Read** and **Wishlist**
+- Title, author, genre, format, pages, rating, price, month, shelf location and magazine issue
+- Search by title, author, genre, shelf or issue
+- Filter by genre, status, **Lent out**, **Lent over 30 days** or **Needs price**
 - Update progress with a quick **+20 pages** button
 
-### ✨ Wishlist & 🎯 Reading Goal
+### 🔎 Scanning & Auto-fill
 
-Keep a queue of books to read next, and set a target number of books per year.
+- Fill details from a typed ISBN, a barcode or a photo of the cover (Open Library and Google Books)
+- Price is filled in when Google Books has an Indian (₹) price
+- Genre is detected from book data; if it can't be, you pick it from a pop-up
+- **Bulk scan**: scan books one after another, each saved as To Be Read
+- Magazine barcodes (ISSN, starting 977) are recognised
+- Take a cover photo with the camera or choose one from the gallery
+
+### 🤝 Lending
+
+Record who borrowed a book. After 30 days, the number of days is highlighted on its card.
 
 ### ☁️ Google Drive Sync
 
 - Sign in with Google, with no Client ID to type
 - Changes sync automatically while you’re signed in, and **Sync to Drive** does it on demand
 - Uses the `drive.file` scope
-- A new Google user starts with an empty library, unless sample books were changed first
-
-### 🔎 ISBN, Lending & Offline
-
-- Fill in title, author, genre and pages from an ISBN, a barcode, or a photo of the cover (Open Library and Google Books)
-- Record who borrowed a book and filter by **Lent out**
 - Each Google account has a separate library on a shared browser
-- Installable, and works offline after the first visit
+- A new Google user starts with an empty library, unless sample books were changed first
 
 ### 📁 Import / Export
 
-JSON and CSV export and import, including Goodreads CSV
+JSON and CSV export and import, including Goodreads CSV (`to-read` becomes To Be Read).
 
-### 🌙 Responsive UI
+### 🌙 Responsive & Offline
 
-Desktop and mobile layouts, mobile bottom navigation, and light and dark themes.
+Desktop and mobile layouts, light and dark themes, and installable. It works offline after the first visit, though lookups and sync need a connection.
 
 ---
 
 ## Getting Started
 
 Open the [live app](https://biseshkrmahato.github.io/LibraryIQ/), then choose **Sign in with Google** or **Use without signing in**. The second option starts with sample books.
+
+---
+
+## Adding Books
+
+Tap **Add book ▾**, then choose:
+
+| Option | How it works |
+|--------|--------------|
+| **Add one book** | Type or scan an ISBN, or use a photo, check the details and save |
+| **Bulk scan** | Set an optional shelf, then scan barcodes one by one (or type each ISBN and press Enter) |
+
+**Scanning tips**
+
+- Use good light and hold the barcode so it nearly fills the scan box.
+- Allow camera access when the browser asks.
+
+**Good to know**
+
+- In bulk scan, a book with no detected genre is saved as **Uncategorised**.
+- Add the first issue of a magazine with **Add one book**. Later issues can then be bulk scanned.
+- Magazines are treated as duplicates only when both title and issue match, so fill in the issue.
+- Many books have no price online. Use the **Needs price** filter to complete them.
 
 ---
 
@@ -162,7 +191,7 @@ Export a JSON backup from **Settings → Export JSON** now and then.
 
 ## Roadmap
 
-- [ ] Due dates and reminders for lent books
+- [ ] Custom due dates and notifications for lent books
 - [ ] Reading streaks
 
 ---
