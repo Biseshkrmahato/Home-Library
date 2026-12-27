@@ -4,6 +4,10 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>LibraryIQ — Personal Library Manager</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <meta name="theme-color" content="#1f5c45">
+  <script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <style>
@@ -380,6 +384,7 @@
                 <option value="Reading">Reading</option>
                 <option value="Read">Read</option>
                 <option value="Wishlist">Wishlist</option>
+                <option value="Lent">Lent out</option>
               </select>
               <select id="filter-genre"><option value="all">All Genres</option></select>
               <button id="toggle-layout" class="btn btn-secondary btn-sm">Table View</button>
@@ -419,6 +424,7 @@
                 <label class="btn btn-secondary btn-sm" style="cursor:pointer;">
                   Import JSON <input id="import-json" type="file" accept=".json" hidden />
                 </label>
+                <label class="btn btn-secondary btn-sm">Import CSV <input id="import-csv" type="file" accept=".csv" hidden /></label>
                 <button id="btn-reset-demo" class="btn btn-danger btn-sm">Reset Sample Data</button>
               </div>
             </div>
@@ -444,6 +450,11 @@
       </div>
       <form id="book-form" class="form-grid">
         <input type="hidden" id="f-id" />
+        <div class="full"><label for="f-isbn">ISBN</label>
+          <div style="display:flex; gap:6px;"><input id="f-isbn" inputmode="numeric" placeholder="978...">
+          <button type="button" id="btn-lookup" class="btn btn-secondary">Look up</button>
+          <button type="button" id="btn-scan" class="btn btn-secondary">Scan</button></div>
+          <div id="scanner"></div><div id="isbn-msg" class="auth-hint" role="status"></div></div>
         <div class="full"><label>Title</label><input id="f-title" required /></div>
         <div><label>Author</label><input id="f-author" required /></div>
         <div><label>Genre</label><input id="f-genre" required placeholder="Finance, Fiction, Sci-Fi..." /></div>
@@ -496,6 +507,7 @@
       { id: 'b12', title: 'The Almanack of Naval Ravikant', author: 'Eric Jorgenson', genre: 'Finance', status: 'Wishlist', format: 'E-Book', pagesRead: 0, totalPages: 242, rating: 0, price: 199, month: '2026-12' }
     ];
 
+    let dbKey = DB_KEY;
     let state = loadState();
     let tableMode = false;
     let accessToken = null;
@@ -504,20 +516,20 @@
 
     function loadState() {
       try {
-        const raw = localStorage.getItem(DB_KEY);
+        const raw = localStorage.getItem(dbKey);
         if (raw) return JSON.parse(raw);
       } catch (e) {}
       return { goal: 20, books: structuredClone(SAMPLE_BOOKS), updatedAt: NEVER };
     }
     function saveState() {
       state.updatedAt = new Date().toISOString();
-      localStorage.setItem(DB_KEY, JSON.stringify(state));
+      localStorage.setItem(dbKey, JSON.stringify(state));
       if (accessToken) syncToDrive(true);
     }
 
     // AUTH & DRIVE SYNC
     const CLIENT_ID = '995772533882-2vnrv9i2ev6c1iflkaf018mhdoklk547.apps.googleusercontent.com';
-    const TOKEN_KEY = 'libraryiq_token', MODE_KEY = 'libraryiq_mode';
+    const ACCOUNT_KEY = 'libraryiq_account', TOKEN_KEY = 'libraryiq_token', MODE_KEY = 'libraryiq_mode';
     const $ = id => document.getElementById(id);
     let tokenClient = null;
     let syncQueue = Promise.resolve();
@@ -538,13 +550,20 @@
       driveFileId = data.files.length ? data.files[0].id : null;
       let remote = null;
       if (driveFileId) remote = await drive(`https://www.googleapis.com/drive/v3/files/${driveFileId}?alt=media`);
-      if (remote && Array.isArray(remote.books) && remote.updatedAt >= state.updatedAt) {
-        state = remote;
-      } else if (!remote && state.updatedAt === NEVER) {
-        state = { goal: state.goal, books: [], updatedAt: new Date().toISOString() };
-      }
-      localStorage.setItem(DB_KEY, JSON.stringify(state));
-      if (!remote || state !== remote) await syncToDrive(true);
+      if (remote && !Array.isArray(remote.books)) remote = null;
+      const { user } = await drive('https://www.googleapis.com/drive/v3/about?fields=user(permissionId)');
+      dbKey = `${DB_KEY}:${user.permissionId}`;
+      localStorage.setItem(ACCOUNT_KEY, dbKey);
+      const cached = JSON.parse(localStorage.getItem(dbKey) || 'null');
+      const guest = JSON.parse(localStorage.getItem(DB_KEY) || 'null');
+      // Drop the old signed-out copy if this account already has the same books in Drive
+      if (remote && guest && JSON.stringify(guest.books) === JSON.stringify(remote.books)) localStorage.removeItem(DB_KEY);
+      if (remote && (!cached || remote.updatedAt >= cached.updatedAt)) state = remote;
+      else if (cached) state = cached;
+      else if (guest && guest.updatedAt !== NEVER) { state = guest; localStorage.removeItem(DB_KEY); }
+      else state = { goal: 20, books: [], updatedAt: new Date().toISOString() };
+      localStorage.setItem(dbKey, JSON.stringify(state));
+      if (state !== remote) await syncToDrive(true);
     }
     function syncToDrive(silent = false) {
       syncQueue = syncQueue.then(async () => {
@@ -612,6 +631,9 @@
       accessToken = null; driveFileId = null;
       sessionStorage.removeItem(TOKEN_KEY);
       localStorage.removeItem(MODE_KEY);
+      localStorage.removeItem(ACCOUNT_KEY);
+      dbKey = DB_KEY; state = loadState();
+      $('auth-msg').textContent = '';
       $('app').style.display = 'none';
       $('auth-gate').style.display = 'flex';
     });
@@ -693,7 +715,9 @@
           ${b.rating ? `<div class="stars">★ ${Number(b.rating)} / 5</div>` : ''}
           <div class="progress-bar"><div class="progress-fill" style="width:${pct}%"></div></div>
           <div class="book-meta"><span>${b.pagesRead}/${b.totalPages} p (${pct}%)</span><span>${b.format} • ₹${b.price}</span></div>
+          ${b.lentTo ? `<div class="stars">Lent to ${esc(b.lentTo)} on ${esc(b.lentOn)}</div>` : ''}
           <div class="book-actions">
+            <button class="btn btn-secondary btn-sm" onclick="toggleLend('${b.id}')">${b.lentTo ? 'Returned' : 'Lend'}</button>
             <button class="btn btn-secondary btn-sm" onclick="bumpPages('${b.id}', -10)">-10p</button>
             <button class="btn btn-secondary btn-sm" onclick="bumpPages('${b.id}', 20)">+20p</button>
             <button class="btn btn-secondary btn-sm" onclick="openBookModal('${b.id}')">Edit</button>
@@ -708,7 +732,7 @@
       const st = document.getElementById('filter-status').value;
       const gn = document.getElementById('filter-genre').value;
       const list = state.books.filter(b =>
-        (st === 'all' || b.status === st) &&
+        (st === 'all' || (st === 'Lent' ? !!b.lentTo : b.status === st)) &&
         (gn === 'all' || b.genre === gn) &&
         (`${b.title} ${b.author} ${b.genre}`.toLowerCase().includes(q))
       );
@@ -757,6 +781,8 @@
       document.getElementById('modal-title').textContent = b ? 'Edit Book' : 'Add Book';
       document.getElementById('f-id').value = b?.id || '';
       document.getElementById('f-title').value = b?.title || '';
+      document.getElementById('f-isbn').value = b?.isbn || '';
+      document.getElementById('isbn-msg').textContent = '';
       document.getElementById('f-author').value = b?.author || '';
       document.getElementById('f-genre').value = b?.genre || '';
       document.getElementById('f-status').value = b?.status || defaultStatus;
@@ -776,6 +802,7 @@
       const id = document.getElementById('f-id').value || ('b_' + Date.now());
       const entry = {
         id,
+        isbn: document.getElementById('f-isbn').value.trim(),
         title: document.getElementById('f-title').value.trim(),
         author: document.getElementById('f-author').value.trim(),
         genre: document.getElementById('f-genre').value.trim(),
@@ -788,7 +815,7 @@
         month: document.getElementById('f-month').value
       };
       const idx = state.books.findIndex(x => x.id === id);
-      if (idx >= 0) state.books[idx] = entry; else state.books.unshift(entry);
+      if (idx >= 0) state.books[idx] = { ...state.books[idx], ...entry }; else state.books.unshift(entry);
       saveState(); modal.classList.remove('open'); renderAll();
     });
 
@@ -799,7 +826,7 @@
     });
     document.getElementById('btn-export-json').addEventListener('click', () => downloadFile('libraryiq_db.json', JSON.stringify(state, null, 2), 'application/json'));
     document.getElementById('btn-export-csv').addEventListener('click', () => {
-      const cols = ['title', 'author', 'genre', 'status', 'format', 'pagesRead', 'totalPages', 'rating', 'price', 'month'];
+      const cols = ['isbn', 'lentTo', 'lentOn', 'title', 'author', 'genre', 'status', 'format', 'pagesRead', 'totalPages', 'rating', 'price', 'month'];
       const csv = [cols.join(','), ...state.books.map(b => cols.map(c => `"${String(b[c] ?? '').replace(/"/g, '""')}"`).join(','))].join('\n');
       downloadFile('libraryiq_books.csv', csv, 'text/csv');
     });
@@ -897,8 +924,114 @@
     document.documentElement.dataset.theme = theme;
     $('btn-theme').textContent = theme === 'dark' ? '☀️' : '🌙';
     const saved = JSON.parse(sessionStorage.getItem(TOKEN_KEY) || 'null');
-    if (saved && saved.exp > Date.now()) connect(saved.t);
+    const account = localStorage.getItem(ACCOUNT_KEY);
+    if (!navigator.onLine && localStorage.getItem(MODE_KEY) === 'google' && account) {
+      dbKey = account; state = loadState();
+      enterApp('Offline. Changes stay on this device', false);
+    } else if (saved && saved.exp > Date.now()) connect(saved.t);
     else if (localStorage.getItem(MODE_KEY) === 'local') enterApp('Saved on this device only', false);
+
+    // LENDING
+    function toggleLend(id) {
+      const b = state.books.find(x => x.id === id);
+      if (b.lentTo) { delete b.lentTo; delete b.lentOn; }
+      else {
+        const name = (prompt('Who are you lending it to?') || '').trim();
+        if (!name) return;
+        b.lentTo = name; b.lentOn = new Date().toLocaleDateString('en-CA');
+      }
+      saveState(); renderAll();
+    }
+
+    // ISBN LOOKUP AND SCANNING
+    let scanner = null;
+    async function lookupISBN() {
+      const isbn = $('f-isbn').value.replace(/[^0-9Xx]/g, '');
+      const say = t => $('isbn-msg').textContent = t;
+      if (![10, 13].includes(isbn.length)) return say('Enter a 10 or 13 digit ISBN.');
+      say('Looking up...');
+      try {
+        const data = await (await fetch(`https://openlibrary.org/api/books?bibkeys=ISBN:${isbn}&jscmd=data&format=json`)).json();
+        let b = data[`ISBN:${isbn}`];
+        if (!b) {
+          const g = await (await fetch(`https://www.googleapis.com/books/v1/volumes?q=isbn:${isbn}`)).json();
+          const v = g.items?.[0]?.volumeInfo;
+          if (v) b = { title: v.title, authors: (v.authors || []).map(name => ({ name })), number_of_pages: v.pageCount, subjects: (v.categories || []).map(name => ({ name })) };
+        }
+        if (!b) return say('No book found. Type the details below.');
+        $('f-title').value = b.title || '';
+        $('f-author').value = (b.authors || []).map(a => a.name).join(', ');
+        if (b.number_of_pages) $('f-pages').value = b.number_of_pages;
+        if (b.subjects?.length && !$('f-genre').value) $('f-genre').value = b.subjects[0].name;
+        say('Details filled in. Check them before saving.');
+      } catch (e) { say('Lookup failed. Check your connection.'); }
+    }
+    async function stopScan() {
+      const s = scanner; scanner = null;
+      if (s) { try { await s.stop(); s.clear(); } catch (e) {} }
+    }
+    $('btn-lookup').addEventListener('click', lookupISBN);
+    $('btn-scan').addEventListener('click', async () => {
+      if (scanner) return stopScan();
+      if (!window.Html5Qrcode) return $('isbn-msg').textContent = 'Scanner has not loaded. Type the ISBN.';
+      scanner = new Html5Qrcode('scanner', { formatsToSupport: [Html5QrcodeSupportedFormats.EAN_13] });
+      try {
+        await scanner.start({ facingMode: 'environment' }, { fps: 10, qrbox: { width: 250, height: 120 } }, async code => {
+          if (!scanner || !/^97[89]/.test(code)) return;
+          await stopScan();
+          $('f-isbn').value = code;
+          lookupISBN();
+        });
+      } catch (e) { scanner = null; $('isbn-msg').textContent = 'Camera unavailable. Allow access or type the ISBN.'; }
+    });
+    ['close-modal', 'cancel-modal'].forEach(id => $(id).addEventListener('click', stopScan));
+    $('book-form').addEventListener('submit', stopScan);
+
+    // CSV IMPORT (LibraryIQ or Goodreads columns)
+    function parseCSV(text) {
+      const rows = [[]]; let cell = '', quoted = false;
+      for (let i = 0; i < text.length; i++) {
+        const c = text[i];
+        if (quoted) {
+          if (c !== '"') cell += c;
+          else if (text[i + 1] === '"') { cell += '"'; i++; }
+          else quoted = false;
+        } else if (c === '"' && cell === '') quoted = true;
+        else if (c === '"' && cell === '=') { cell = ''; quoted = true; }
+        else if (c === ',') { rows.at(-1).push(cell); cell = ''; }
+        else if (c === '\n') { rows.at(-1).push(cell); rows.push([]); cell = ''; }
+        else if (c !== '\r') cell += c;
+      }
+      rows.at(-1).push(cell);
+      return rows.filter(r => r.some(v => v.trim()));
+    }
+    $('import-csv').addEventListener('change', async e => {
+      const file = e.target.files[0]; if (!file) return;
+      const [head, ...rows] = parseCSV((await file.text()).replace(/^\uFEFF/, ''));
+      const names = (head || []).map(h => h.trim().toLowerCase());
+      const key = b => `${b.title}|${b.author}`.toLowerCase();
+      const have = new Set(state.books.map(key));
+      let added = 0;
+      rows.forEach((r, n) => {
+        const get = (...k) => { for (const x of k) { const v = r[names.indexOf(x)]; if (v) return v.trim(); } return ''; };
+        const shelf = get('status', 'exclusive shelf').toLowerCase();
+        const status = shelf === 'read' ? 'Read' : /wish|to-read/.test(shelf) ? 'Wishlist' : 'Reading';
+        const total = Number(get('totalpages', 'number of pages')) || 300;
+        const b = { id: `csv_${Date.now()}_${n}`, title: get('title'), author: get('author'), genre: get('genre') || 'Other', status,
+          format: get('format', 'binding') || 'Paperback', totalPages: total, pagesRead: Number(get('pagesread')) || (status === 'Read' ? total : 0),
+          rating: Number(get('rating', 'my rating')) || 0, price: Number(get('price')) || 0, month: get('month'),
+          isbn: get('isbn', 'isbn13'), lentTo: get('lentto'), lentOn: get('lenton') };
+        if (!b.title || have.has(key(b))) return;
+        have.add(key(b)); state.books.push(b); added++;
+      });
+      e.target.value = '';
+      saveState(); renderAll();
+      alert(`Added ${added} books. Skipped ${rows.length - added} duplicates or rows without a title.`);
+    });
+
+    // OFFLINE
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+    addEventListener('online', () => { if (accessToken) syncToDrive(true); });
   </script>
 </body>
 </html>
