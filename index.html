@@ -129,7 +129,7 @@ h2::after{content:"";display:block;width:32px;height:3px;background:var(--brass)
       <section id="view-catalog" class="view">
         <div class="toolbar">
           <input id="search-input" type="search" placeholder="Search your books" aria-label="Search your books">
-          <select id="filter-status" aria-label="Status"><option value="all">All statuses</option><option>Reading</option><option>Read</option><option>Wishlist</option><option value="Lent">Lent out</option></select>
+          <select id="filter-status" aria-label="Status"><option value="all">All statuses</option><option>To Be Read</option><option>Reading</option><option>Read</option><option>Wishlist</option><option value="Lent">Lent out</option></select>
           <select id="filter-genre" aria-label="Genre"><option value="all">All genres</option></select>
         </div>
         <div id="catalog-grid" class="books-grid"></div>
@@ -155,7 +155,13 @@ h2::after{content:"";display:block;width:32px;height:3px;background:var(--brass)
   </div>
 
   <!-- BOOK MODAL -->
-  <datalist id="genre-list"></datalist>
+  <dialog id="genre-dialog" aria-labelledby="genre-title" style="margin:auto;max-width:420px;width:calc(100% - 32px);padding:20px;border:1px solid var(--border);border-radius:14px;background:var(--surface);color:var(--text)">
+  <h3 id="genre-title">Choose a genre</h3>
+  <p style="margin:6px 0 14px;color:var(--muted)">The genre couldn’t be found automatically.</p>
+  <div id="genre-options" style="display:flex;flex-wrap:wrap;gap:8px"></div>
+  <button type="button" id="genre-skip" class="btn btn-block" style="margin-top:14px">Type it myself</button>
+</dialog>
+<datalist id="genre-list"></datalist>
   <div id="book-modal" class="modal-backdrop">
     <div class="modal">
       <div class="card-header">
@@ -182,6 +188,7 @@ h2::after{content:"";display:block;width:32px;height:3px;background:var(--brass)
         <div>
           <label>Status</label>
           <select id="f-status">
+            <option>To Be Read</option>
             <option>Reading</option>
             <option>Read</option>
             <option>Wishlist</option>
@@ -189,6 +196,7 @@ h2::after{content:"";display:block;width:32px;height:3px;background:var(--brass)
         </div>
         <div><label>Pages Read</label><input id="f-read" type="number" min="0" value="0" /></div>
         <div><label>Total Pages</label><input id="f-pages" type="number" min="1" value="300" required /></div>
+        <div><label>Price (₹)</label><input id="f-price" type="number" min="0" value="0" /></div>
         <details><summary>More details</summary><div><div>
           <label>Format</label>
           <select id="f-format">
@@ -199,8 +207,7 @@ h2::after{content:"";display:block;width:32px;height:3px;background:var(--brass)
           </select>
         </div>
         <div><label>Rating (1–5)</label><input id="f-rating" type="number" min="0" max="5" step="0.5" value="0" /></div>
-        <div><label>Price (₹)</label><input id="f-price" type="number" min="0" value="0" /></div>
-        <div class="full"><label>Month Finished / Updated (YYYY-MM)</label><input id="f-month" type="month" /></div>
+                <div class="full"><label>Month Finished / Updated (YYYY-MM)</label><input id="f-month" type="month" /></div>
         </div></details>
         <div class="full row" id="edit-actions"><button type="button" id="m-lend" class="btn">Lend</button><button type="button" id="m-del" class="btn btn-danger">Delete</button></div>
         <div class="full" style="display:flex; justify-content:flex-end; gap:8px; margin-top:6px;">
@@ -416,7 +423,7 @@ h2::after{content:"";display:block;width:32px;height:3px;background:var(--brass)
       const pct = Math.min(100, Math.round((b.pagesRead || 0) / (b.totalPages || 1) * 100));
       const colors = ['#1f5c45', '#2f4f7a', '#8a3b32', '#5b4a7d', '#7a5a1e', '#2d6468'];
       const color = colors[[...String(b.genre)].reduce((n, c) => n + c.charCodeAt(0), 0) % colors.length];
-      const note = b.lentTo ? `Lent to ${esc(b.lentTo)}` : b.status === 'Reading' ? `${pct}% read` : b.status === 'Read' ? (b.rating ? `★ ${Number(b.rating)}` : 'Read') : 'Wishlist';
+      const note = b.lentTo ? `Lent to ${esc(b.lentTo)}` : b.status === 'Reading' ? `${pct}% read` : b.status === 'Read' ? (b.rating ? `★ ${Number(b.rating)}` : 'Read') : esc(b.status);
       return `<div>
         <button class="cover" style="background:${color}" onclick="openBookModal('${b.id}')"><strong>${esc(b.title)}</strong><span>${esc(b.author)}</span>${b.cover || b.coverUrl ? `<img src="${esc(b.cover || b.coverUrl)}" alt="" loading="lazy" onerror="this.remove()">` : ''}</button>
         ${b.status === 'Reading' ? `<div class="progress-bar"><div class="progress-fill" style="width:${pct}%"></div></div>` : ''}
@@ -442,7 +449,7 @@ h2::after{content:"";display:block;width:32px;height:3px;background:var(--brass)
       b.pagesRead = Math.max(0, Math.min(b.totalPages, Number(b.pagesRead || 0) + delta));
       b.month = new Date().toLocaleDateString('en-CA').slice(0, 7);
       if (b.pagesRead >= b.totalPages) b.status = 'Read';
-      else if (b.pagesRead > 0 && b.status === 'Wishlist') b.status = 'Reading';
+      else if (b.pagesRead > 0 && ['Wishlist', 'To Be Read'].includes(b.status)) b.status = 'Reading';
       saveState(); renderAll();
     }
     function deleteBook(id) {
@@ -460,13 +467,13 @@ h2::after{content:"";display:block;width:32px;height:3px;background:var(--brass)
       const sum = [...core].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0);
       return core + ((10 - sum % 10) % 10);
     }
-    const findDuplicate = entry => state.books.find(b => b.id !== entry.id && (
+    const findDuplicate = entry => entry.genre === 'Magazine' ? undefined : state.books.find(b => b.id !== entry.id && b.genre !== 'Magazine' && (
       (isbn13(entry.isbn) && isbn13(entry.isbn) === isbn13(b.isbn)) ||
       (plain(entry.title) === plain(b.title) && plain(entry.author) === plain(b.author))));
 
     // MODAL
     const modal = document.getElementById('book-modal');
-    function openBookModal(id = null, defaultStatus = 'Reading') {
+    function openBookModal(id = null, defaultStatus = 'To Be Read') {
       const b = id ? state.books.find(x => x.id === id) : null;
       document.getElementById('modal-title').textContent = b ? 'Edit Book' : 'Add Book';
       document.getElementById('f-id').value = b?.id || '';
@@ -475,6 +482,7 @@ h2::after{content:"";display:block;width:32px;height:3px;background:var(--brass)
       document.getElementById('isbn-msg').textContent = '';
       document.getElementById('f-author').value = b?.author || '';
       document.getElementById('f-genre').value = b?.genre || '';
+      document.getElementById('f-author').required = b?.genre !== 'Magazine';
       document.getElementById('f-status').value = b?.status || defaultStatus;
       document.getElementById('f-format').value = b?.format || 'Paperback';
       document.getElementById('f-read').value = b?.pagesRead ?? 0;
@@ -628,6 +636,7 @@ h2::after{content:"";display:block;width:32px;height:3px;background:var(--brass)
     const getJSON = async url => { try { const r = await fetch(url); return r.ok ? await r.json() : {}; } catch (e) { return {}; } };
     // [genre, keywords, isFiction]
     const GENRES = [
+      ['Magazine', /magazine|periodical/i],
       ['Science Fiction', /science fiction|sci-fi|dystopi|space opera/i, 1], ['Fantasy', /fantasy|magic|wizard|dragon/i, 1],
       ['Mystery', /myster|detective/i, 1], ['Thriller', /thriller|suspense|espionage|spy stories/i, 1], ['Horror', /horror|ghost stor|vampire/i, 1],
       ['Romance', /romance|love stor/i, 1], ['Historical Fiction', /historical fiction|fiction, historical/i, 1], ['Classics', /classic/i, 1],
@@ -657,37 +666,90 @@ h2::after{content:"";display:block;width:32px;height:3px;background:var(--brass)
     }
     const fromGoogle = v => ({ title: v.volumeInfo.title, author: (v.volumeInfo.authors || []).join(', '), pages: v.volumeInfo.pageCount,
       subjects: v.volumeInfo.categories || [], coverUrl: v.volumeInfo.imageLinks?.thumbnail?.replace('http:', 'https:'), isbn: v.volumeInfo.industryIdentifiers?.find(x => x.type === 'ISBN_13')?.identifier,
-      price: v.saleInfo?.listPrice?.currencyCode === 'INR' ? v.saleInfo.listPrice.amount : 0 });
+      price: [v.saleInfo?.listPrice, v.saleInfo?.retailPrice].find(p => p?.currencyCode === 'INR')?.amount || 0 });
     const fromOpen = d => ({ title: d.title, author: (d.author_name || []).slice(0, 2).join(', '), pages: d.number_of_pages_median,
       subjects: d.subject || [], coverUrl: d.cover_i ? `https://covers.openlibrary.org/b/id/${d.cover_i}-M.jpg` : undefined, isbn: d.isbn?.find(x => x.length === 13) });
     const openSearch = async (q, n) => (await getJSON(`https://openlibrary.org/search.json?${q}&limit=${n}&fields=cover_i,title,author_name,number_of_pages_median,subject,isbn`)).docs?.map(fromOpen) || [];
-    const googleSearch = async (q, n) => (await getJSON(`https://www.googleapis.com/books/v1/volumes?q=${q}&maxResults=${n}`)).items?.map(fromGoogle) || [];
+    const googleSearch = async (q, n) => (await getJSON(`https://www.googleapis.com/books/v1/volumes?q=${q}&maxResults=${n}&country=IN`)).items?.map(fromGoogle) || [];
 
     function fill(b) {
       setCover(newCover, b.coverUrl);
       $('f-title').value = b.title || '';
       $('f-author').value = b.author || '';
-      $('f-genre').value = genreOf(b.subjects);
+      const found = b.subjects.length ? genreOf(b.subjects) : '';
+      $('f-genre').value = found === 'Non-Fiction' ? '' : found; syncAuthor(); // 'Non-Fiction' is only the fallback guess
       if (b.pages) $('f-pages').value = b.pages;
       if (b.price) $('f-price').value = b.price;
       if (b.isbn) $('f-isbn').value = b.isbn;
       $('matches').innerHTML = '';
+      if (!$('f-genre').value) askGenre();
       const twin = findDuplicate({ id: $('f-id').value, title: b.title, author: b.author, isbn: $('f-isbn').value });
-      say(twin ? `Already in your library: “${twin.title}” (${twin.status}).` : 'Details filled in. Check them, then save.');
+      const missing = [!$('f-genre').value && 'genre', !Number($('f-price').value) && 'price'].filter(Boolean);
+      say(twin ? `Already in your library: “${twin.title}” (${twin.status}).` : missing.length ? `Details filled in. No ${missing.join(' or ')} found, so add it yourself.` : 'Details filled in. Check them, then save.');
     }
+    // A 977 barcode holds the first seven digits of an ISSN; the eighth is a check digit.
+    function issnFrom(code) {
+      const core = code.slice(3, 10);
+      const check = (11 - [...core].reduce((t, c, i) => t + Number(c) * (8 - i), 0) % 11) % 11;
+      return `ISSN ${core.slice(0, 4)}-${core.slice(4)}${check === 10 ? 'X' : check}`;
+    }
+    // Magazines often have no author or publisher to enter.
+    const syncAuthor = () => $('f-author').required = $('f-genre').value !== 'Magazine';
+    $('f-genre').addEventListener('input', syncAuthor);
+    function fillMagazine(code) {
+      job++;
+      const issn = issnFrom(code);
+      const last = state.books.find(b => b.isbn === issn);
+      $('f-isbn').value = issn;
+      $('f-genre').value = 'Magazine';
+      $('matches').innerHTML = '';
+      // Reset from the last saved issue, or clear anything left from an earlier scan.
+      $('f-title').value = last?.title || '';
+      $('f-author').value = last?.author || '';
+      $('f-price').value = last?.price || 0;
+      $('f-pages').value = last?.totalPages || 100;
+      syncAuthor();
+      say(last ? `Filled from your last issue of “${last.title}”. Check the price, then save.` : 'New magazine. Add the title and price, then save.');
+    }
+
     async function lookupISBN() {
+      if (/^977\d{10}$/.test($('f-isbn').value.replace(/[- ]/g, ''))) return fillMagazine($('f-isbn').value.replace(/[- ]/g, ''));
       const isbn = $('f-isbn').value.replace(/[^0-9Xx]/g, '');
       if (![10, 13].includes(isbn.length)) return say('Enter a 10 or 13 digit ISBN.');
       const mine = ++job;
       say('Looking up...');
       const [[o], [g]] = await Promise.all([openSearch(`isbn=${isbn}`, 1), googleSearch(`isbn:${isbn}`, 1)]);
       if (mine !== job) return;
-      if (!o && !g) return say('No book found for this ISBN. Try a front cover photo, or type the details.');
+      if (!o && !g) {
+        if (!$('f-genre').value) askGenre();
+        return say('No book found for this ISBN. Try a front cover photo, or type the details.');
+      }
+      let subjects = [...(g?.subjects || []), ...(o?.subjects || [])];
+      // Many ISBN records carry no subjects, so borrow them from other editions of the same title.
+      if (!o?.subjects?.length) {
+        const title = g?.title || o.title, author = (g?.author || o.author || '').split(',')[0];
+        const [alt] = await openSearch(`title=${encodeURIComponent(title)}&author=${encodeURIComponent(author)}`, 1);
+        if (mine !== job) return;
+        subjects = subjects.concat(alt?.subjects || []);
+      }
       fill({ title: g?.title || o.title, author: g?.author || o.author, pages: g?.pages || o?.pages,
-        subjects: [...(g?.subjects || []), ...(o?.subjects || [])], price: g?.price, coverUrl: o?.coverUrl || g?.coverUrl, isbn });
+        subjects, price: g?.price, coverUrl: o?.coverUrl || g?.coverUrl, isbn });
     }
 
-    $('genre-list').innerHTML = [...GENRES.map(g => g[0]), 'Fiction', 'Non-Fiction'].map(g => `<option value="${g}">`).join('');
+    const ALL_GENRES = [...GENRES.map(g => g[0]), 'Fiction', 'Non-Fiction'];
+    $('genre-list').innerHTML = ALL_GENRES.map(g => `<option value="${g}">`).join('');
+
+    // Manual genre picker, shown when lookup cannot work out the genre.
+    function askGenre() {
+      const d = $('genre-dialog');
+      if (!d.open) d.showModal();
+    }
+    $('genre-options').innerHTML = ALL_GENRES.map(g => `<button type="button" class="btn btn-sm" value="${g}">${g}</button>`).join('');
+    $('genre-options').addEventListener('click', e => {
+      const g = e.target.closest('button')?.value;
+      if (g) { $('f-genre').value = g; syncAuthor(); $('genre-dialog').close(); }
+    });
+    $('genre-skip').addEventListener('click', () => $('genre-dialog').close());
 
     // COVERS
     let newCover = '', newCoverUrl;
@@ -743,7 +805,7 @@ h2::after{content:"";display:block;width:32px;height:3px;background:var(--brass)
       say('Reading the photo...');
       try {
         const code = await new Html5Qrcode('scanner').scanFile(file, false);
-        if (/^97[89]\d{10}$/.test(code)) { $('f-isbn').value = code; return lookupISBN(); }
+        if (/^97[789]\d{10}$/.test(code)) { $('f-isbn').value = code; return lookupISBN(); }
       } catch (e) {}
       try { const img = await shrink(file); if (mine === job) setCover(img, newCoverUrl); } catch (e) {}
       try {
@@ -777,13 +839,15 @@ h2::after{content:"";display:block;width:32px;height:3px;background:var(--brass)
       if (s) { try { await s.stop(); s.clear(); } catch (e) {} }
     }
     $('btn-lookup').addEventListener('click', lookupISBN);
+    // New books: look up as soon as a full ISBN is typed or pasted.
+    $('f-isbn').addEventListener('input', () => { if (!$('f-id').value && /^97[789]\d{10}$/.test($('f-isbn').value.replace(/[- ]/g, ''))) lookupISBN(); });
     $('btn-scan').addEventListener('click', async () => {
       if (scanner) return stopScan();
       if (!window.Html5Qrcode) return $('isbn-msg').textContent = 'Scanner has not loaded. Type the ISBN.';
       scanner = new Html5Qrcode('scanner', { formatsToSupport: [Html5QrcodeSupportedFormats.EAN_13] });
       try {
         await scanner.start({ facingMode: 'environment' }, { fps: 10, qrbox: { width: 250, height: 120 } }, async code => {
-          if (!scanner || !/^97[89]/.test(code)) return;
+          if (!scanner || !/^97[789]/.test(code)) return;
           await stopScan();
           $('f-isbn').value = code;
           lookupISBN();
@@ -816,16 +880,18 @@ h2::after{content:"";display:block;width:32px;height:3px;background:var(--brass)
       const [head, ...rows] = parseCSV((await file.text()).replace(/^\uFEFF/, ''));
       const names = (head || []).map(h => h.trim().toLowerCase());
       let added = 0;
+      const run = Date.now();
       rows.forEach((r, n) => {
         const get = (...k) => { for (const x of k) { const v = r[names.indexOf(x)]; if (v) return v.trim(); } return ''; };
         const shelf = get('status', 'exclusive shelf').toLowerCase();
-        const status = shelf === 'read' ? 'Read' : /wish|to-read/.test(shelf) ? 'Wishlist' : 'Reading';
+        const status = shelf === 'read' ? 'Read' : /to.?(be.?)?read/.test(shelf) ? 'To Be Read' : /wish/.test(shelf) ? 'Wishlist' : 'Reading';
         const total = Number(get('totalpages', 'number of pages')) || 300;
-        const b = { id: `csv_${Date.now()}_${n}`, title: get('title'), author: get('author'), genre: get('genre') || 'Other', status,
+        const b = { id: `csv_${run}_${n}`, title: get('title'), author: get('author'), genre: get('genre') || 'Other', status,
           format: get('format', 'binding') || 'Paperback', totalPages: total, pagesRead: Number(get('pagesread')) || (status === 'Read' ? total : 0),
           rating: Number(get('rating', 'my rating')) || 0, price: Number(get('price')) || 0, month: get('month'),
           isbn: get('isbn', 'isbn13'), lentTo: get('lentto'), lentOn: get('lenton') };
-        if (!b.title || findDuplicate(b)) return;
+        const reimport = b.genre === 'Magazine' && state.books.some(x => !x.id.startsWith(`csv_${run}_`) && ['title', 'isbn', 'month', 'price'].every(k => String(x[k] ?? '') === String(b[k] ?? '')));
+        if (!b.title || reimport || findDuplicate(b)) return;
         state.books.push(b); added++;
       });
       e.target.value = '';
