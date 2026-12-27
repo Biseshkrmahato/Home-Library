@@ -63,6 +63,7 @@ LibraryIQ is a lightweight tracker for your books and magazines. It needs no app
 ### 🔎 Scanning & Auto-fill
 
 - Fill details from a typed ISBN, a barcode or a photo of the cover (Open Library and Google Books)
+- Read cover text in English and Indian languages (choose **Language on the cover**); adding a cover photo also reads it while the title is empty
 - Price is filled in when Google Books has an Indian (₹) price
 - Genre is detected from book data; if it can't be, you pick it from a pop-up
 - **Bulk scan**: scan books one after another, each saved as To Be Read
