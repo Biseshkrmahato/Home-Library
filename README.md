@@ -4,12 +4,12 @@
 
 **Personal library manager: books, reading progress, wishlist, goals and spending, all in your browser.**
 
-[![Live Demo](https://img.shields.io/badge/Live%20Demo-GitHub%20Pages-1f5c45?style=for-the-badge)](https://biseshkrmahato.github.io/LibraryIQ/)
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-GitHub%20Pages-1f5c45?style=for-the-badge)](https://biseshkrmahato.github.io/Home-Library/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=for-the-badge)](LICENSE)
 ![Client-side](https://img.shields.io/badge/Architecture-Client--side-orange?style=for-the-badge)
 ![Chart.js](https://img.shields.io/badge/Charts-Chart.js-ff6384?style=for-the-badge)
 
-[Live Demo](https://biseshkrmahato.github.io/LibraryIQ/) · [Features](#features) · [Getting Started](#getting-started) · [Setup Guides](#setup-guides) · [Roadmap](#roadmap)
+[Live Demo](https://biseshkrmahato.github.io/Home-Library/) · [Features](#features) · [Getting Started](#getting-started) · [Setup Guides](#setup-guides) · [Roadmap](#roadmap)
 
 </div>
 
@@ -81,7 +81,7 @@ Desktop and mobile layouts, mobile bottom navigation, and light and dark themes.
 
 ## Getting Started
 
-Open the [live app](https://biseshkrmahato.github.io/LibraryIQ/), then choose **Sign in with Google** or **Use without signing in**. The second option starts with sample books.
+Open the [live app](https://biseshkrmahato.github.io/Home-Library/), then choose **Sign in with Google** or **Use without signing in**. The second option starts with sample books.
 
 ---
 
