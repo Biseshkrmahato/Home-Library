@@ -69,9 +69,16 @@ Keep a queue of books to read next, and set a target number of books per year.
 - Uses the `drive.file` scope
 - A new Google user starts with an empty library, unless sample books were changed first
 
+### 🔎 ISBN, Lending & Offline
+
+- Look up a book by ISBN or scan its barcode (Open Library, with Google Books as backup)
+- Record who borrowed a book and filter by **Lent out**
+- Each Google account has a separate library on a shared browser
+- Installable, and works offline after the first visit
+
 ### 📁 Import / Export
 
-JSON export and import · CSV export
+JSON and CSV export and import, including Goodreads CSV
 
 ### 🌙 Responsive UI
 
@@ -130,6 +137,7 @@ On the hosted app, click **Sign in with Google** and approve the permission.
 ```text
 .
 ├── index.html   # UI, styling and JavaScript
+├── sw.js, manifest.webmanifest, icon-*.png   # Offline install
 ├── LICENSE      # MIT License
 └── README.md
 ```
@@ -155,11 +163,8 @@ Export a JSON backup from **Sync & Data → Export JSON** now and then.
 
 ## Roadmap
 
-- [ ] ISBN lookup and barcode scanning
-- [ ] CSV import
-- [ ] Lending tracker
-- [ ] Separate libraries for each Google account
-- [ ] Offline installation (PWA)
+- [ ] Due dates and reminders for lent books
+- [ ] Reading streaks
 
 ---
 
