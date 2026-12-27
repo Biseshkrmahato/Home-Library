@@ -266,6 +266,25 @@
       .charts-grid { grid-template-columns: 1fr; }
       .hide-sm { display: none; }
     }
+
+    /* LOOK: reading-room green, serif titles, status-coloured book spines */
+    :root { --bg:#eef1ed; --surface:#fff; --surface-2:#e6ebe5; --border:#d3dbd2; --text:#17261f; --muted:#546459;
+      --primary:#1f5c45; --primary-hover:#174533; --accent:#1f5c45; --radius:8px; }
+    [data-theme="dark"] { --bg:#101713; --surface:#18221d; --surface-2:#213029; --border:#304238; --text:#e8eee9; --muted:#9db0a4;
+      --primary:#3d8b6b; --primary-hover:#4aa37f; --accent:#3d8b6b; }
+    h1, .sidebar-brand span, .card-title, .book-title, .kpi-val, #page-title { font-family: Charter, "Iowan Old Style", Georgia, serif; }
+    #auth-gate { background: var(--bg); }
+    .auth-card { border-radius: 12px; border-top: 8px solid var(--primary); }
+    .auth-card .auth-hint { text-align: center; margin: 8px 0 0; font-size: 12px; }
+    .btn { min-height: 36px; }
+    .btn-block { min-height: 44px; }
+    .nav-btn.active { background: var(--surface-2); color: var(--text); box-shadow: inset 3px 0 var(--primary); }
+    .book-card { border-left: 7px solid var(--primary); border-radius: 4px 10px 10px 4px; }
+    .badge-reading-card { border-left-color: #3b6ea8; }
+    .badge-wishlist-card { border-left-color: #c48a1d; }
+    .book-title { font-size: 17px; }
+    .stars { font-size: 12px; color: #b07a12; }
+    :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
   </style>
 </head>
 <body>
@@ -274,16 +293,11 @@
     <div class="auth-card">
       <div class="brand-badge">L</div>
       <h1>LibraryIQ</h1>
-      <p>Your personal library tracker with FuelIQ-style Google Sign-In, Drive cloud sync, and rich reading analytics.</p>
-
-      <div class="input-group">
-        <label for="oauth-client-id">Google OAuth Client ID (optional for Drive sync)</label>
-        <input id="oauth-client-id" type="text" placeholder="123456-abc.apps.googleusercontent.com" />
-        <div class="auth-hint">Authorized JS origin for Google Cloud Console: <code>https://biseshkrmahato.github.io</code></div>
-      </div>
-      <button id="btn-google-signin" class="btn btn-primary btn-block">Sign in with Google &amp; Sync Drive</button>
-      <div class="divider">OR</div>
-      <button id="btn-demo-mode" class="btn btn-secondary btn-block">Continue in Local / Demo Mode</button>
+      <p>Keep track of what you own, what you are reading and what you want next.</p>
+      <button id="btn-google-signin" class="btn btn-primary btn-block">Sign in with Google</button>
+      <p class="auth-hint">Your library is saved to your own Google Drive.</p>
+      <div class="divider">or</div>
+      <button id="btn-demo-mode" class="btn btn-secondary btn-block">Use without signing in</button>
       <p id="auth-msg" style="margin-top:12px; font-size:12px; color:var(--danger); min-height:16px;"></p>
     </div>
   </div>
@@ -465,7 +479,7 @@
 
   <script>
     const DB_KEY = 'libraryiq_db_v1';
-    const CLIENT_KEY = 'libraryiq_oauth_client_id';
+    const NEVER = '1970-01-01T00:00:00.000Z';
     const DRIVE_FILE_NAME = 'libraryiq_db.json';
     const SAMPLE_BOOKS = [
       { id: 'b1', title: 'The Psychology of Money', author: 'Morgan Housel', genre: 'Finance', status: 'Read', format: 'Paperback', pagesRead: 256, totalPages: 256, rating: 5, price: 399, month: '2026-01' },
@@ -493,7 +507,7 @@
         const raw = localStorage.getItem(DB_KEY);
         if (raw) return JSON.parse(raw);
       } catch (e) {}
-      return { goal: 20, books: structuredClone(SAMPLE_BOOKS), updatedAt: new Date().toISOString() };
+      return { goal: 20, books: structuredClone(SAMPLE_BOOKS), updatedAt: NEVER };
     }
     function saveState() {
       state.updatedAt = new Date().toISOString();
@@ -502,95 +516,106 @@
     }
 
     // AUTH & DRIVE SYNC
-    const savedClient = localStorage.getItem(CLIENT_KEY);
-    if (savedClient) document.getElementById('oauth-client-id').value = savedClient;
+    const CLIENT_ID = '995772533882-2vnrv9i2ev6c1iflkaf018mhdoklk547.apps.googleusercontent.com';
+    const TOKEN_KEY = 'libraryiq_token', MODE_KEY = 'libraryiq_mode';
+    const $ = id => document.getElementById(id);
+    let tokenClient = null;
+    let syncQueue = Promise.resolve();
 
-    document.getElementById('btn-demo-mode').addEventListener('click', () => enterApp('Local Mode', false));
-    document.getElementById('btn-google-signin').addEventListener('click', () => {
-      const clientId = document.getElementById('oauth-client-id').value.trim();
-      const msg = document.getElementById('auth-msg');
-      if (!clientId) {
-        msg.textContent = 'Enter your Google OAuth Client ID, or click Continue in Local / Demo Mode.';
+    function setStatus(text, online) {
+      $('sync-text').textContent = text;
+      $('sync-dot').classList.toggle('offline', !online);
+    }
+    async function drive(url, opts = {}) {
+      const res = await fetch(url, { ...opts, headers: { Authorization: `Bearer ${accessToken}` } });
+      if (res.status === 401) { accessToken = null; sessionStorage.removeItem(TOKEN_KEY); }
+      if (!res.ok) throw new Error('Drive ' + res.status);
+      return res.json();
+    }
+    async function loadFromDrive() {
+      const q = encodeURIComponent(`name='${DRIVE_FILE_NAME}' and trashed=false`);
+      const data = await drive(`https://www.googleapis.com/drive/v3/files?q=${q}&orderBy=modifiedTime desc&fields=files(id)`);
+      driveFileId = data.files.length ? data.files[0].id : null;
+      let remote = null;
+      if (driveFileId) remote = await drive(`https://www.googleapis.com/drive/v3/files/${driveFileId}?alt=media`);
+      if (remote && Array.isArray(remote.books) && remote.updatedAt >= state.updatedAt) {
+        state = remote;
+      } else if (!remote && state.updatedAt === NEVER) {
+        state = { goal: state.goal, books: [], updatedAt: new Date().toISOString() };
+      }
+      localStorage.setItem(DB_KEY, JSON.stringify(state));
+      if (!remote || state !== remote) await syncToDrive(true);
+    }
+    function syncToDrive(silent = false) {
+      syncQueue = syncQueue.then(async () => {
+        if (!accessToken) {
+          setStatus('Saved on this device only', false);
+          if (!silent) alert('Sign out, then sign in with Google to sync.');
+          return;
+        }
+        const meta = { name: DRIVE_FILE_NAME, mimeType: 'application/json' };
+        const form = new FormData();
+        form.append('metadata', new Blob([JSON.stringify(meta)], { type: 'application/json' }));
+        form.append('file', new Blob([JSON.stringify(state)], { type: 'application/json' }));
+        const base = 'https://www.googleapis.com/upload/drive/v3/files';
+        try {
+          const json = await drive(driveFileId ? `${base}/${driveFileId}?uploadType=multipart` : `${base}?uploadType=multipart`,
+            { method: driveFileId ? 'PATCH' : 'POST', body: form });
+          driveFileId = json.id;
+          setStatus('Synced with Drive', true);
+        } catch (e) {
+          setStatus('Not synced. Sign in again if this persists', false);
+          if (!silent) alert('Drive sync failed. Your changes are still saved on this device.');
+        }
+      });
+      return syncQueue;
+    }
+    async function connect(token) {
+      accessToken = token;
+      try {
+        await loadFromDrive();
+        localStorage.setItem(MODE_KEY, 'google');
+        enterApp('Synced with Drive', true);
+      } catch (e) {
+        accessToken = null;
+        sessionStorage.removeItem(TOKEN_KEY);
+        $('auth-msg').textContent = 'Could not open your Drive. Please sign in again.';
+      }
+    }
+    function enterApp(label, online) {
+      $('auth-gate').style.display = 'none';
+      $('app').style.display = 'block';
+      setStatus(label, online);
+      renderAll();
+    }
+    $('btn-demo-mode').addEventListener('click', () => {
+      localStorage.setItem(MODE_KEY, 'local');
+      enterApp('Saved on this device only', false);
+    });
+    $('btn-google-signin').addEventListener('click', () => {
+      if (!window.google?.accounts?.oauth2) {
+        $('auth-msg').textContent = 'Google sign-in has not loaded yet. Check your connection and try again.';
         return;
       }
-      localStorage.setItem(CLIENT_KEY, clientId);
-      if (!window.google || !google.accounts || !google.accounts.oauth2) {
-        msg.textContent = 'Google Identity Services script failed to load. Check your connection.';
-        return;
-      }
-      const tokenClient = google.accounts.oauth2.initTokenClient({
-        client_id: clientId,
-        scope: 'https://www.googleapis.com/auth/drive.appdata',
-        callback: async (resp) => {
-          if (resp.error) { msg.textContent = resp.error; return; }
-          accessToken = resp.access_token;
-          await loadFromDrive();
-          enterApp('Google Drive Connected', true);
+      tokenClient = tokenClient || google.accounts.oauth2.initTokenClient({
+        client_id: CLIENT_ID,
+        scope: 'https://www.googleapis.com/auth/drive.file',
+        callback: resp => {
+          if (resp.error) { $('auth-msg').textContent = 'Sign-in was not completed.'; return; }
+          sessionStorage.setItem(TOKEN_KEY, JSON.stringify({ t: resp.access_token, exp: Date.now() + (resp.expires_in - 60) * 1000 }));
+          connect(resp.access_token);
         }
       });
       tokenClient.requestAccessToken();
     });
-
-    function enterApp(statusLabel, online) {
-      document.getElementById('auth-gate').style.display = 'none';
-      document.getElementById('app').style.display = 'block';
-      document.getElementById('sync-text').textContent = statusLabel;
-      document.getElementById('sync-dot').classList.toggle('offline', !online);
-      renderAll();
-    }
-
-    document.getElementById('btn-signout').addEventListener('click', () => {
-      accessToken = null;
-      document.getElementById('app').style.display = 'none';
-      document.getElementById('auth-gate').style.display = 'flex';
+    $('btn-signout').addEventListener('click', () => {
+      accessToken = null; driveFileId = null;
+      sessionStorage.removeItem(TOKEN_KEY);
+      localStorage.removeItem(MODE_KEY);
+      $('app').style.display = 'none';
+      $('auth-gate').style.display = 'flex';
     });
-
-    async function loadFromDrive() {
-      try {
-        const res = await fetch(`https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=name='${DRIVE_FILE_NAME}'&fields=files(id,name)`, {
-          headers: { Authorization: `Bearer ${accessToken}` }
-        });
-        const data = await res.json();
-        if (data.files && data.files.length) {
-          driveFileId = data.files[0].id;
-          const fileRes = await fetch(`https://www.googleapis.com/drive/v3/files/${driveFileId}?alt=media`, {
-            headers: { Authorization: `Bearer ${accessToken}` }
-          });
-          const remote = await fileRes.json();
-          if (remote && Array.isArray(remote.books)) {
-            state = remote;
-            localStorage.setItem(DB_KEY, JSON.stringify(state));
-          }
-        }
-      } catch (e) { console.warn('Drive load skipped:', e); }
-    }
-
-    async function syncToDrive(silent = false) {
-      if (!accessToken) {
-        if (!silent) alert('Sign in with Google OAuth Client ID to sync with Drive.');
-        return;
-      }
-      const metadata = { name: DRIVE_FILE_NAME, parents: driveFileId ? undefined : ['appDataFolder'] };
-      const form = new FormData();
-      form.append('metadata', new Blob([JSON.stringify(metadata)], { type: 'application/json' }));
-      form.append('file', new Blob([JSON.stringify(state)], { type: 'application/json' }));
-      const url = driveFileId
-        ? `https://www.googleapis.com/upload/drive/v3/files/${driveFileId}?uploadType=multipart`
-        : 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart';
-      try {
-        const res = await fetch(url, {
-          method: driveFileId ? 'PATCH' : 'POST',
-          headers: { Authorization: `Bearer ${accessToken}` },
-          body: form
-        });
-        const json = await res.json();
-        if (json.id) driveFileId = json.id;
-        document.getElementById('sync-text').textContent = 'Synced just now';
-      } catch (e) {
-        if (!silent) alert('Drive sync failed.');
-      }
-    }
-    document.getElementById('btn-sync-now').addEventListener('click', () => syncToDrive(false));
+    $('btn-sync-now').addEventListener('click', () => syncToDrive(false));
 
     // NAVIGATION & THEME
     function switchView(name) {
@@ -615,10 +640,12 @@
       const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
       document.documentElement.dataset.theme = next;
       document.getElementById('btn-theme').textContent = next === 'dark' ? '☀️' : '🌙';
+      localStorage.setItem('libraryiq_theme', next);
       renderCharts();
     });
 
     // RENDERING
+    const esc = v => String(v ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
     function renderAll() {
       renderKPIs();
       renderGenreOptions();
@@ -647,7 +674,7 @@
       const sel = document.getElementById('filter-genre');
       const cur = sel.value;
       const genres = [...new Set(state.books.map(b => b.genre))].sort();
-      sel.innerHTML = `<option value="all">All Genres</option>` + genres.map(g => `<option value="${g}">${g}</option>`).join('');
+      sel.innerHTML = `<option value="all">All Genres</option>` + genres.map(g => `<option value="${esc(g)}">${esc(g)}</option>`).join('');
       if (genres.includes(cur)) sel.value = cur;
     }
 
@@ -655,14 +682,15 @@
       const pct = Math.min(100, Math.round(((b.pagesRead || 0) / (b.totalPages || 1)) * 100));
       const badgeCls = b.status === 'Read' ? 'badge-read' : b.status === 'Reading' ? 'badge-reading' : 'badge-wishlist';
       return `
-        <div class="book-card">
+        <div class="book-card ${badgeCls}-card">
           <div class="book-top">
             <div>
-              <div class="book-title">${b.title}</div>
-              <div class="book-author">${b.author} • ${b.genre}</div>
+              <div class="book-title">${esc(b.title)}</div>
+              <div class="book-author">${esc(b.author)}, ${esc(b.genre)}</div>
             </div>
             <span class="badge ${badgeCls}">${b.status}</span>
           </div>
+          ${b.rating ? `<div class="stars">★ ${Number(b.rating)} / 5</div>` : ''}
           <div class="progress-bar"><div class="progress-fill" style="width:${pct}%"></div></div>
           <div class="book-meta"><span>${b.pagesRead}/${b.totalPages} p (${pct}%)</span><span>${b.format} • ₹${b.price}</span></div>
           <div class="book-actions">
@@ -689,7 +717,7 @@
         <table>
           <thead><tr><th>Title</th><th>Author</th><th>Genre</th><th>Status</th><th>Progress</th><th>Format</th><th>Actions</th></tr></thead>
           <tbody>${list.map(b => `<tr>
-            <td><strong>${b.title}</strong></td><td>${b.author}</td><td>${b.genre}</td>
+            <td><strong>${esc(b.title)}</strong></td><td>${esc(b.author)}</td><td>${esc(b.genre)}</td>
             <td>${b.status}</td><td>${b.pagesRead}/${b.totalPages}</td><td>${b.format}</td>
             <td><button class="btn btn-secondary btn-sm" onclick="openBookModal('${b.id}')">Edit</button></td>
           </tr>`).join('')}</tbody>
@@ -753,7 +781,7 @@
         genre: document.getElementById('f-genre').value.trim(),
         status: document.getElementById('f-status').value,
         format: document.getElementById('f-format').value,
-        pagesRead: Number(document.getElementById('f-read').value || 0),
+        pagesRead: Math.min(Number(document.getElementById('f-read').value || 0), Number(document.getElementById('f-pages').value || 1)),
         totalPages: Number(document.getElementById('f-pages').value || 1),
         rating: Number(document.getElementById('f-rating').value || 0),
         price: Number(document.getElementById('f-price').value || 0),
@@ -802,7 +830,7 @@
       const dark = document.documentElement.dataset.theme === 'dark';
       const txt = dark ? '#e6edf7' : '#162033';
       const grid = dark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)';
-      const palette = ['#3b82f6', '#8b5cf6', '#10b981', '#f59e0b', '#ef4444', '#06b6d4', '#ec4899'];
+      const palette = ['#2f7d5d', '#3b6ea8', '#c48a1d', '#a8513b', '#6b5b95', '#4f8a8b', '#ec4899'];
 
       Object.values(charts).forEach(c => c.destroy());
       charts = {};
@@ -864,6 +892,13 @@
         options: baseOpts
       });
     }
+    // STARTUP: restore theme and last session
+    const theme = localStorage.getItem('libraryiq_theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    document.documentElement.dataset.theme = theme;
+    $('btn-theme').textContent = theme === 'dark' ? '☀️' : '🌙';
+    const saved = JSON.parse(sessionStorage.getItem(TOKEN_KEY) || 'null');
+    if (saved && saved.exp > Date.now()) connect(saved.t);
+    else if (localStorage.getItem(MODE_KEY) === 'local') enterApp('Saved on this device only', false);
   </script>
 </body>
 </html>
