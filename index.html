@@ -190,6 +190,8 @@ h2::after{content:"";display:block;width:32px;height:3px;background:var(--brass)
           <div style="display:flex; flex-wrap:wrap; gap:6px;"><input id="f-isbn" inputmode="numeric" placeholder="978...">
           <button type="button" id="btn-lookup" class="btn btn-secondary">Look up</button>
           <button type="button" id="btn-scan" class="btn btn-secondary">Scan</button></div>
+          <label style="margin-top:8px">Language on the cover<select id="ocr-lang">
+            <option value="eng">English</option><option value="ben">বাংলা (Bengali)</option><option value="hin">हिन्दी (Hindi)</option><option value="asm">অসমীয়া (Assamese)</option><option value="ori">ଓଡ଼ିଆ (Odia)</option><option value="mar">मराठी (Marathi)</option><option value="guj">ગુજરાતી (Gujarati)</option><option value="pan">ਪੰਜਾਬੀ (Punjabi)</option><option value="tam">தமிழ் (Tamil)</option><option value="tel">తెలుగు (Telugu)</option><option value="kan">ಕನ್ನಡ (Kannada)</option><option value="mal">മലയാളം (Malayalam)</option><option value="urd">اردو (Urdu)</option><option value="san">संस्कृत (Sanskrit)</option></select></label>
           <label class="btn btn-primary btn-block" style="margin-top:8px;color:var(--on)">Add from a photo<input id="photo-input" type="file" accept="image/*" hidden></label>
           <ul class="tips"><li><b>Best:</b> the back cover, with the whole barcode and the ISBN number under it.</li>
           <li><b>Or:</b> the front cover, with the full title and author name.</li>
@@ -865,9 +867,13 @@ h2::after{content:"";display:block;width:32px;height:3px;background:var(--brass)
       return c.toDataURL('image/jpeg', 0.7);
     }
     ['cover-camera', 'cover-input'].forEach(id => $(id).addEventListener('change', async e => {
-      const f = e.target.files[0]; e.target.value = '';
-      if (f) { try { setCover(await shrink(f), newCoverUrl); } catch (err) { say('Could not open that photo.'); } }
+      const file = e.target.files[0];
+      e.target.value = '';
+      if (file) { try { setCover(await shrink(file), newCoverUrl); } catch (err) { say('Could not open that photo.'); } }
+      if (file && !$('f-title').value.trim()) { await stopScan(); const mine = ++job; say('Reading the cover...'); await readText(file, mine); }
     }));
+    $('ocr-lang').value = localStorage.getItem('libraryiq_ocr_lang') || 'eng';
+    $('ocr-lang').addEventListener('change', () => localStorage.setItem('libraryiq_ocr_lang', $('ocr-lang').value));
     $('cover-remove').addEventListener('click', () => setCover('', ''));
 
     // Find online covers for books that have none. Saved without changing updatedAt, so it never overrides Drive.
@@ -902,27 +908,40 @@ h2::after{content:"";display:block;width:32px;height:3px;background:var(--brass)
         if (/^97[789]\d{10}$/.test(code)) { $('f-isbn').value = code; return lookupISBN(); }
       } catch (e) {}
       try { const img = await shrink(file); if (mine === job) setCover(img, newCoverUrl); } catch (e) {}
+      return readText(file, mine);
+    }
+    async function readText(file, mine) {
+      const lang = $('ocr-lang').value;
+      $('matches').innerHTML = '';
       try {
         if (!window.Tesseract) await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
         say('Reading the cover text. This can take a little while...');
-        const { data } = await Tesseract.recognize(file, 'eng');
-        const good = data.words.filter(w => w.confidence > 60 && /^[A-Za-z'’-]{3,}$/.test(w.text));
+        const { data } = await Tesseract.recognize(file, lang === 'eng' ? 'eng' : `${lang}+eng`);
+        const good = data.words.filter(w => w.confidence > (lang === 'eng' ? 60 : 40) && /^[\p{L}\p{M}\u200c\u200d'’-]{2,}$/u.test(w.text));
         const big = new Set([...good].sort((a, b) => (b.bbox.y1 - b.bbox.y0) - (a.bbox.y1 - a.bbox.y0)).slice(0, 7));
         const words = good.filter(w => big.has(w)).map(w => w.text);
+        if (mine !== job) return;
+        if (!words.length) return say('Could not read the text on this cover. Check the language, or type the details.');
         let found = [];
-        for (let n = words.length; n > 1 && !found.length; n -= 2) {
+        for (let n = words.length; n > 0 && !found.length; n -= 2) {
           const q = encodeURIComponent(words.slice(0, n).join(' '));
           found = await googleSearch(q, 4);
           if (!found.length) found = await openSearch(`q=${q}`, 4);
         }
         if (mine !== job) return;
-        if (!found.length) return say('Could not read this cover. Photograph the barcode on the back, or type the ISBN.');
-        say('Tap the matching book:');
-        found.forEach(b => {
+        say(found.length ? 'Tap the matching book, or use the cover text:' : 'No online match. Use the cover text, then correct it:');
+        const offer = (label, action) => {
           const btn = document.createElement('button');
-          btn.type = 'button'; btn.className = 'btn'; btn.textContent = `${b.title}, ${b.author}`;
-          btn.onclick = () => fill(b);
+          btn.type = 'button'; btn.className = 'btn'; btn.textContent = label;
+          btn.onclick = action;
           $('matches').append(btn);
+        };
+        found.forEach(b => offer(`${b.title}, ${b.author}`, () => fill(b)));
+        const text = words.join(' ');
+        offer(`Use cover text: ${text}`, () => {
+          $('f-title').value = text; $('matches').innerHTML = '';
+          say('Title filled from the cover. Check it and add the author.');
+          if (!$('f-genre').value) askGenre();
         });
       } catch (e) { say('Could not read the photo. Check your connection or type the ISBN.'); }
     }
